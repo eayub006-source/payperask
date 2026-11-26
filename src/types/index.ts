@@ -1,0 +1,124 @@
+export type RuntimeMode = 'DEMO' | 'LIVE';
+
+export type SolanaNetwork = 'solana-devnet' | 'solana-mainnet-beta';
+
+export type WalletProviderName = 'Phantom' | 'Solflare' | 'Backpack';
+
+export interface WalletState {
+  connected: boolean;
+  connecting: boolean;
+  address: string | null;
+  providerName: WalletProviderName | null;
+  network: SolanaNetwork;
+  usdcBalance: number;
+  mode: RuntimeMode;
+}
+
+export type PaymentPhase =
+  | 'idle'
+  | 'review_required'
+  | 'wallet_required'
+  | 'awaiting_signature'
+  | 'settling_x402'
+  | 'generating_answer'
+  | 'synthesizing_voice'
+  | 'completed'
+  | 'failed';
+
+export interface PaymentQuote {
+  questionId: string;
+  amountUsdc: number;
+  currency: 'USDC';
+  protocol: 'x402-v2';
+  network: SolanaNetwork;
+  recipientAddress: string;
+  expiresAt: string;
+  mode: RuntimeMode;
+}
+
+export interface PaymentAuthorizationResult {
+  transactionId: string;
+  quoteId: string;
+  amountUsdc: number;
+  currency: 'USDC';
+  network: SolanaNetwork;
+  status: 'DEMO_SETTLED' | 'LIVE_SETTLED' | 'FAILED';
+  authorizedAt: string;
+  mode: RuntimeMode;
+  paymentProofHeader: string;
+}
+
+export interface VoiceProfile {
+  id: string;
+  name: string;
+  descriptor: string;
+  accent: string;
+  tone: string;
+  cadenceHz: number;
+  providerLabel: string;
+}
+
+export interface SynthesizedVoiceResult {
+  audioId: string;
+  voiceId: string;
+  voiceName: string;
+  durationSeconds: number;
+  waveformPeaks: number[];
+  transcript: string;
+  /** Optional stream or blob URL populated by the backend ElevenLabs provider in LIVE mode */
+  audioUrl?: string;
+  mode: RuntimeMode;
+  simulatedNotice: string;
+}
+
+export interface AIAnswerResult {
+  answerId: string;
+  question: string;
+  summary: string;
+  bodyParagraphs: string[];
+  keyTakeaways: string[];
+  modelLabel: string;
+  latencyMs: number;
+  createdAt: string;
+  mode: RuntimeMode;
+  simulatedNotice: string;
+}
+
+export type TransactionStatus =
+  | 'DEMO_COMPLETED'
+  | 'DEMO_PENDING'
+  | 'DEMO_FAILED'
+  | 'LIVE_COMPLETED'
+  | 'LIVE_FAILED';
+
+export interface TransactionRecord {
+  id: string;
+  txHashPlaceholder: string;
+  question: string;
+  answerSummary: string;
+  answerBody?: string[];
+  amountUsdc: number;
+  currency: 'USDC';
+  status: TransactionStatus;
+  createdAt: string;
+  network: SolanaNetwork;
+  voiceId: string;
+  voiceName: string;
+  durationSeconds: number;
+  mode: RuntimeMode;
+}
+
+export interface PlaybackSettings {
+  autoPlayResponses: boolean;
+  playbackSpeed: 0.9 | 1.0 | 1.15 | 1.25;
+  volume: number;
+  subtleSoundEffects: boolean;
+}
+
+export interface AppSettings {
+  runtimeMode: RuntimeMode;
+  network: SolanaNetwork;
+  defaultVoiceId: string;
+  preferredWallet: WalletProviderName;
+  playback: PlaybackSettings;
+}
