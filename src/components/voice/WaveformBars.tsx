@@ -1,0 +1,88 @@
+import React from 'react';
+
+interface WaveformBarsProps {
+  peaks: number[];
+  progressRatio?: number;
+  active?: boolean;
+  interactive?: boolean;
+  onSeekRatio?: (ratio: number) => void;
+  heightClass?: string;
+}
+
+export const WaveformBars: React.FC<WaveformBarsProps> = ({
+  peaks,
+  progressRatio = 0,
+  active = false,
+  interactive = false,
+  onSeekRatio,
+  heightClass = 'h-12',
+}) => {
+  const handleBarClick = (index: number) => {
+    if (!interactive || !onSeekRatio || peaks.length === 0) return;
+    const ratio = index / Math.max(1, peaks.length - 1);
+    onSeekRatio(Math.min(1, Math.max(0, ratio)));
+  };
+
+  const handleSliderKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!interactive || !onSeekRatio) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      onSeekRatio(Math.min(1, progressRatio + 0.05));
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      onSeekRatio(Math.max(0, progressRatio - 0.05));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      onSeekRatio(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      onSeekRatio(1);
+    }
+  };
+
+  return (
+    <div
+      role={interactive ? 'slider' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      onKeyDown={interactive ? handleSliderKeyDown : undefined}
+      aria-label={interactive ? 'Simulated audio waveform progress' : undefined}
+      aria-valuemin={interactive ? 0 : undefined}
+      aria-valuemax={interactive ? 100 : undefined}
+      aria-valuenow={interactive ? Math.round(progressRatio * 100) : undefined}
+      className={`flex w-full items-center gap-[1.5px] sm:gap-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 rounded ${heightClass}`}
+    >
+      {peaks.map((peak, idx) => {
+        const barRatio = idx / Math.max(1, peaks.length - 1);
+        const isPlayed = barRatio <= progressRatio;
+        const dynamicScale = active
+          ? Math.min(1, Math.max(0.2, peak * (0.85 + Math.sin(idx * 1.4 + progressRatio * 36) * 0.18)))
+          : peak;
+
+        return (
+          <button
+            key={idx}
+            type="button"
+            disabled={!interactive}
+            onClick={() => handleBarClick(idx)}
+            tabIndex={-1}
+            aria-hidden="true"
+            className={`group relative flex-1 min-w-0 h-full flex items-center justify-center focus:outline-none ${
+              interactive ? 'cursor-pointer' : 'cursor-default'
+            }`}
+          >
+            <span
+              style={{ height: `${Math.round(dynamicScale * 100)}%` }}
+              className={`w-full max-w-[4px] rounded-full transition-all duration-150 ${
+                isPlayed
+                  ? 'bg-accent'
+                  : active
+                  ? 'bg-ink-secondary/45 group-hover:bg-ink-secondary/75'
+                  : 'bg-border-strong/70 group-hover:bg-ink-secondary/60'
+              }`}
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+};
