@@ -78,7 +78,7 @@ PayPerAsk pairs **HTTP 402 Payment Required (`x402 V2`)** on **Solana (`SPL USDC
 - **React 18** + **TypeScript 5** (strict mode)
 - **Vite 6** (build tooling & `/api` dev server proxy)
 - **Tailwind CSS 3** (dark-first charcoal & emerald design tokens)
-- **React Router v6** (SPA client-side routing)
+- **React Router v7** (SPA client-side routing)
 - **Lucide React** (iconography)
 
 ### Prepared Target Integrations
