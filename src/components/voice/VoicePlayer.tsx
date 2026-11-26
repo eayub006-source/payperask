@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Info, Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { useApp } from '../../hooks/useAppContext';
 import { services } from '../../services';
 import { PlaybackSettings, SynthesizedVoiceResult } from '../../types';
@@ -51,7 +51,10 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
         voiceProfile.cadenceHz,
         settings.playback.volume,
         voiceResult.waveformPeaks,
-        () => Math.floor((progressRef.current / Math.max(1, duration)) * voiceResult.waveformPeaks.length)
+        () =>
+          Math.floor(
+            (progressRef.current / Math.max(1, duration)) * voiceResult.waveformPeaks.length
+          )
       );
     } else {
       demoToneEngine.stop();
@@ -111,85 +114,105 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   return (
-    <div className="rounded-xl border border-border bg-canvas-elevated p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-2 w-2 rounded-full bg-accent" />
-          <span className="text-xs font-medium text-ink-primary">
-            Voice Briefing · {voiceResult.voiceName}
+    <div className="border border-border bg-canvas">
+      {/* Top channel telemetry strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-2.5 font-mono text-[11px]">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-2 text-ink-primary">
+            <span
+              className={`h-2 w-2 ${
+                playing ? 'bg-accent animate-pulse-subtle' : 'bg-ink-muted'
+              }`}
+            />
+            <span className="uppercase tracking-wider">{voiceResult.voiceName}</span>
           </span>
-          <button
-            type="button"
-            onClick={handleCycleSpeed}
-            title="Cycle playback speed"
-            aria-label={`Playback speed ${speed}x. Click to change speed.`}
-            className="rounded border border-border bg-canvas-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
-          >
-            {speed}x
-          </button>
+          <span className="text-ink-muted">·</span>
+          <span className="text-ink-secondary">{voiceProfile.accent}</span>
+          <span className="hidden sm:inline text-ink-muted">({voiceProfile.cadenceHz} Hz)</span>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-300/90">
-          <Info className="h-3.5 w-3.5 shrink-0" />
-          <span>Simulated ElevenLabs preview</span>
+        <span className="text-[10px] uppercase tracking-[0.12em] text-signal-amber">
+          Simulated ElevenLabs Preview
         </span>
       </div>
 
-      <div className="mt-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:gap-4">
-        <div className="flex items-center gap-3 sm:flex-1 sm:min-w-0">
-          <button
-            type="button"
-            onClick={togglePlay}
-            aria-label={playing ? 'Pause simulated audio' : 'Play simulated audio'}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-canvas transition-colors hover:bg-accent-hover"
-          >
-            {playing ? (
-              <Pause className="h-4 w-4 fill-current" />
-            ) : (
-              <Play className="h-4 w-4 fill-current ml-0.5" />
-            )}
-          </button>
+      {/* Main studio transport & waveform */}
+      <div className="p-4 sm:p-5">
+        <div className="space-y-3 sm:space-y-0 sm:flex sm:items-center sm:gap-4">
+          <div className="flex items-center gap-3.5 sm:flex-1 sm:min-w-0">
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={playing ? 'Pause simulated audio' : 'Play simulated audio'}
+              className="flex h-11 w-11 shrink-0 items-center justify-center bg-accent text-canvas transition-transform duration-150 hover:bg-accent-hover active:scale-95"
+            >
+              {playing ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="h-4 w-4 fill-current ml-0.5" />
+              )}
+            </button>
 
-          <div className="min-w-0 flex-1">
-            <WaveformBars
-              peaks={voiceResult.waveformPeaks}
-              progressRatio={progressRatio}
-              active={playing}
-              interactive
-              onSeekRatio={handleSeek}
-              heightClass="h-11"
-            />
+            <div className="min-w-0 flex-1">
+              <WaveformBars
+                peaks={voiceResult.waveformPeaks}
+                progressRatio={progressRatio}
+                active={playing}
+                interactive
+                onSeekRatio={handleSeek}
+                heightClass="h-12"
+              />
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border-subtle pt-3 sm:border-t-0 sm:pt-0 sm:justify-end">
+            <span className="font-mono text-xs text-ink-primary tabular-nums">
+              {formatDuration(currentTime)}
+              <span className="text-ink-muted"> / {formatDuration(duration)}</span>
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCycleSpeed}
+                title="Cycle playback speed"
+                aria-label={`Playback speed ${speed}x. Click to change speed.`}
+                className="inline-flex h-8 items-center justify-center border border-border bg-canvas-elevated px-2.5 font-mono text-[11px] text-ink-primary transition-colors hover:border-accent"
+              >
+                {speed}x
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRestart}
+                title="Replay from beginning"
+                aria-label="Replay audio from beginning"
+                className="inline-flex h-8 w-8 items-center justify-center border border-border bg-canvas-elevated text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMuted((prev) => !prev)}
+                title={muted ? 'Unmute tone cadence' : 'Mute tone cadence'}
+                aria-label={muted ? 'Unmute' : 'Mute'}
+                className="inline-flex h-8 w-8 items-center justify-center border border-border bg-canvas-elevated text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+              >
+                {muted ? <VolumeX className="h-3.5 w-3.5 text-signal-crimson" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border-subtle pt-2.5 sm:border-t-0 sm:pt-0 sm:justify-end">
-          <span className="font-mono text-xs text-ink-secondary tabular-nums">
-            {formatDuration(currentTime)} / {formatDuration(duration)}
+        {/* Progress hairline + disclosure */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2.5 text-[11px] text-ink-muted">
+          <span>{voiceResult.simulatedNotice}</span>
+          <span className="font-mono text-[10px] uppercase tracking-wider">
+            Unlimited free replays
           </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleRestart}
-              title="Replay from start"
-              aria-label="Replay audio from beginning"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-canvas text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMuted((prev) => !prev)}
-              title={muted ? 'Unmute tone cadence' : 'Mute tone cadence'}
-              aria-label={muted ? 'Unmute' : 'Mute'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-canvas text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
-            >
-              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-            </button>
-          </div>
         </div>
       </div>
-
-      <p className="mt-3 text-[11px] text-ink-muted">{voiceResult.simulatedNotice}</p>
     </div>
   );
 };

@@ -1,7 +1,9 @@
-import React from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
-import { SAMPLE_PROMPTS } from '../../data/mockData';
+import React, { useState } from 'react';
+import { ArrowRight, Play } from 'lucide-react';
+import { CURATED_PROMPTS, PROMPT_CATEGORIES, PromptCategory } from '../../data/mockData';
+import { useApp } from '../../hooks/useAppContext';
 import { VoiceProfile } from '../../types';
+import { demoToneEngine } from '../../utils/audioCue';
 import { formatUsdc, QUESTION_PRICE_USDC } from '../../utils/format';
 import { MicRecorderSimulator } from '../voice/MicRecorderSimulator';
 
@@ -28,6 +30,9 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   submitting = false,
   validationError = null,
 }) => {
+  const { settings } = useApp();
+  const [activeCategory, setActiveCategory] = useState<PromptCategory>('Protocol & Payments');
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -37,95 +42,194 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     }
   };
 
+  const categoryPrompts = CURATED_PROMPTS.filter((p) => p.category === activeCategory);
+
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-border bg-canvas-elevated p-4 shadow-sm transition-colors focus-within:border-border-strong sm:p-5">
-        <div className="flex items-center justify-between gap-2 pb-2">
-          <label htmlFor="question-input" className="text-xs font-medium text-ink-secondary">
-            Ask a high-signal question
+    <div className="space-y-8">
+      {/* Main Studio Console Input */}
+      <div className="border border-border bg-canvas-elevated transition-colors focus-within:border-border-strong">
+        {/* Top Metering Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3 sm:px-6">
+          <label
+            htmlFor="question-input"
+            className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-secondary"
+          >
+            01 // QUESTION DISPATCH
           </label>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-accent/30 bg-accent-muted px-2.5 py-0.5 font-mono text-[11px] font-medium text-accent">
-            Price: {formatUsdc(QUESTION_PRICE_USDC)}
-          </span>
+          <div className="flex items-center gap-3 font-mono text-[11px]">
+            <span className="text-ink-muted">METERED RATE</span>
+            <span className="border border-accent/40 bg-accent-muted px-2 py-0.5 font-semibold text-accent">
+              {formatUsdc(QUESTION_PRICE_USDC)}
+            </span>
+          </div>
         </div>
 
-        <textarea
-          id="question-input"
-          rows={4}
-          disabled={disabled}
-          value={question}
-          onChange={(e) => onChangeQuestion(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask a technical, strategic, or research question..."
-          className="mt-1 w-full resize-none bg-transparent text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-60 sm:text-[15px]"
-        />
+        {/* Prompt Textarea */}
+        <div className="p-4 sm:p-6">
+          <textarea
+            id="question-input"
+            rows={4}
+            disabled={disabled}
+            value={question}
+            onChange={(e) => onChangeQuestion(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Enter a technical, economic, or research question..."
+            className="w-full resize-none bg-transparent font-sans text-base leading-relaxed text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-60 sm:text-lg"
+          />
 
-        {validationError && (
-          <p role="alert" className="mt-2 text-xs text-red-400">
-            {validationError}
-          </p>
-        )}
+          {validationError && (
+            <p
+              role="alert"
+              className="mt-3 border-l-2 border-signal-crimson pl-3 font-mono text-xs text-signal-crimson"
+            >
+              {validationError}
+            </p>
+          )}
+        </div>
 
-        <div className="mt-4 flex flex-col justify-between gap-3 border-t border-border-subtle pt-3.5 sm:flex-row sm:items-center">
-          <div className="flex flex-wrap items-center gap-2">
-            <MicRecorderSimulator
-              disabled={disabled}
-              onTranscriptCaptured={(transcript) => onChangeQuestion(transcript)}
-            />
-
-            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 py-1.5 text-xs">
-              <span className="text-ink-muted">Voice:</span>
-              <select
-                aria-label="Select voice profile"
-                disabled={disabled}
-                value={selectedVoiceId}
-                onChange={(e) => onChangeVoice(e.target.value)}
-                className="bg-transparent font-medium text-ink-primary focus:outline-none disabled:opacity-60"
-              >
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id} className="bg-canvas-elevated text-ink-primary">
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+        {/* Voice Profile Channel Selector */}
+        <div className="border-t border-border-subtle bg-canvas/55 px-4 py-4 sm:px-6">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+              02 // VOICE CHANNEL (ELEVENLABS DEMO PROFILES)
+            </span>
+            <span className="hidden sm:inline font-mono text-[10px] text-ink-muted">
+              Click tone icon to audition
+            </span>
           </div>
 
-          <div className="flex items-center justify-between gap-3 sm:justify-end">
-            <span className="hidden lg:inline text-[11px] text-ink-muted">Cmd + Enter</span>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {voices.map((voice) => {
+              const isSelected = voice.id === selectedVoiceId;
+              return (
+                <div
+                  key={voice.id}
+                  className={`flex items-center justify-between border px-3 py-2 transition-colors ${
+                    isSelected
+                      ? 'border-accent bg-accent-muted'
+                      : 'border-border-subtle bg-canvas hover:border-border'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onChangeVoice(voice.id)}
+                    className="min-w-0 flex-1 text-left focus:outline-none disabled:opacity-60"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 ${
+                          isSelected ? 'bg-accent' : 'bg-border-strong'
+                        }`}
+                      />
+                      <span className="font-display text-xs font-semibold text-ink-primary">
+                        {voice.name}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-ink-muted">
+                      {voice.tone}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
+                      demoToneEngine.playShortPreview(voice.cadenceHz, settings.playback.volume)
+                    }
+                    title={`Audition ${voice.name} harmonic cadence`}
+                    aria-label={`Audition ${voice.name} voice tone`}
+                    className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center border border-border-subtle bg-canvas-elevated text-ink-secondary transition-colors hover:border-accent hover:text-accent disabled:opacity-50"
+                  >
+                    <Play className="h-3 w-3 fill-current" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Action Transport Bar */}
+        <div className="flex flex-col justify-between gap-3 border-t border-border bg-canvas px-4 py-3.5 sm:flex-row sm:items-center sm:px-6">
+          <MicRecorderSimulator
+            disabled={disabled}
+            onTranscriptCaptured={(transcript) => onChangeQuestion(transcript)}
+          />
+
+          <div className="flex items-center justify-between gap-4 sm:justify-end">
+            <span className="hidden lg:inline font-mono text-[11px] text-ink-muted">
+              <kbd className="border border-border px-1.5 py-0.5 text-ink-secondary">⌘</kbd> +{' '}
+              <kbd className="border border-border px-1.5 py-0.5 text-ink-secondary">Enter</kbd>
+            </span>
+
             <button
               type="button"
               disabled={disabled}
               onClick={onSubmitQuestion}
-              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-ink-primary px-4 py-2.5 text-xs font-semibold text-canvas transition-colors hover:bg-white disabled:opacity-50"
+              className="group inline-flex w-full sm:w-auto items-center justify-center gap-2.5 bg-accent px-5 py-2.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-all hover:bg-accent-hover active:translate-y-px disabled:opacity-50"
             >
               <span>
-                {submitting ? 'Preparing Quote...' : `Review & Ask (${formatUsdc(QUESTION_PRICE_USDC)})`}
+                {submitting
+                  ? 'Preparing 402 Quote...'
+                  : `Review & Ask · ${formatUsdc(QUESTION_PRICE_USDC)}`}
               </span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Starter prompt chips */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
-          <Sparkles className="h-3 w-3 text-accent" />
-          Try a sample:
-        </span>
-        {SAMPLE_PROMPTS.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChangeQuestion(item.question)}
-            className="rounded-lg border border-border-subtle bg-canvas-elevated px-2.5 py-1 text-xs text-ink-secondary transition-colors hover:border-border hover:text-ink-primary disabled:opacity-50"
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {/* Categorized Prompt Library */}
+      <section aria-label="Curated Prompt Library" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+            PROMPT LIBRARY // SELECT TEMPLATE
+          </span>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {PROMPT_CATEGORIES.map((category) => {
+              const active = category === activeCategory;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setActiveCategory(category)}
+                  className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                    active
+                      ? 'border border-accent/50 bg-accent-muted text-accent'
+                      : 'border border-transparent text-ink-muted hover:text-ink-primary'
+                  }`}
+                >
+                  {category}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {categoryPrompts.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={disabled}
+              onClick={() => onChangeQuestion(item.question)}
+              className="group flex flex-col justify-between border border-border-subtle bg-canvas-elevated p-3.5 text-left transition-colors hover:border-border-strong disabled:opacity-50"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-xs font-semibold text-ink-primary group-hover:text-accent transition-colors">
+                  {item.label}
+                </span>
+                <span className="font-mono text-[10px] text-ink-muted">LOAD →</span>
+              </div>
+              <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-ink-secondary">
+                {item.question}
+              </p>
+            </button>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

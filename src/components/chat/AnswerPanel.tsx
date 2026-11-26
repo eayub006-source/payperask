@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, RotateCcw } from 'lucide-react';
+import { Check, Copy, Plus, RefreshCw } from 'lucide-react';
 import { AIAnswerResult, SynthesizedVoiceResult } from '../../types';
 import { VoicePlayer } from '../voice/VoicePlayer';
 
@@ -7,6 +7,8 @@ interface AnswerPanelProps {
   answer: AIAnswerResult;
   voiceResult: SynthesizedVoiceResult;
   autoPlay?: boolean;
+  regeneratingVoice?: boolean;
+  onRegenerateVoice?: () => void;
   onNewQuestion: () => void;
 }
 
@@ -14,6 +16,8 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
   answer,
   voiceResult,
   autoPlay = false,
+  regeneratingVoice = false,
+  onRegenerateVoice,
   onNewQuestion,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -30,75 +34,97 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
   };
 
   return (
-    <article className="space-y-5 rounded-2xl border border-border bg-canvas-elevated p-5 sm:p-6">
-      {/* Header metadata */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-md border border-border bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
-            {answer.modelLabel}
-          </span>
-          <span className="font-mono text-[11px] text-ink-muted">{answer.latencyMs} ms</span>
+    <article className="border border-border bg-canvas-elevated animate-reveal-up">
+      {/* Top Briefing Metadata & Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3.5 sm:px-6">
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+          <span className="text-accent uppercase tracking-wider">SYNTHESIS BRIEFING</span>
+          <span className="text-ink-muted">/</span>
+          <span className="text-ink-secondary">{answer.modelLabel}</span>
+          <span className="text-ink-muted">· {answer.latencyMs} ms</span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 py-1.5 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+            className="inline-flex items-center gap-1.5 border border-border bg-canvas px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-accent" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
+            {copied ? <Check className="h-3 w-3 text-accent" /> : <Copy className="h-3 w-3" />}
+            <span>{copied ? 'Copied' : 'Copy Text'}</span>
           </button>
+
+          {onRegenerateVoice && (
+            <button
+              type="button"
+              disabled={regeneratingVoice}
+              onClick={onRegenerateVoice}
+              title="Re-synthesize audio using the currently selected voice channel without a new payment"
+              className="inline-flex items-center gap-1.5 border border-border bg-canvas px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${regeneratingVoice ? 'animate-spin text-accent' : ''}`} />
+              <span>{regeneratingVoice ? 'Rendering...' : 'Re-Voice'}</span>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={onNewQuestion}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent-muted px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:border-accent"
+            className="inline-flex items-center gap-1.5 bg-accent px-3.5 py-1.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            New Question
+            <Plus className="h-3.5 w-3.5" />
+            New Ask
           </button>
         </div>
       </div>
 
-      {/* Voice player */}
-      <VoicePlayer voiceResult={voiceResult} autoPlay={autoPlay} />
+      <div className="p-5 sm:p-6 space-y-6">
+        {/* Audio Master Transport */}
+        <VoicePlayer voiceResult={voiceResult} autoPlay={autoPlay} />
 
-      {/* Executive summary */}
-      <div className="rounded-xl border border-border-subtle bg-canvas p-4">
-        <p className="text-[11px] font-medium uppercase tracking-wider text-accent">
-          Direct Synthesis
-        </p>
-        <p className="mt-1.5 text-sm font-medium leading-relaxed text-ink-primary sm:text-[15px]">
-          {answer.summary}
-        </p>
-      </div>
-
-      {/* Body paragraphs */}
-      <div className="space-y-3.5 text-sm leading-relaxed text-ink-secondary">
-        {answer.bodyParagraphs.map((paragraph, idx) => (
-          <p key={idx}>{paragraph}</p>
-        ))}
-      </div>
-
-      {/* Key takeaways */}
-      {answer.keyTakeaways.length > 0 && (
-        <div className="border-t border-border-subtle pt-4">
-          <p className="text-xs font-medium text-ink-primary">Key Takeaways</p>
-          <ul className="mt-2.5 space-y-1.5">
-            {answer.keyTakeaways.map((point, idx) => (
-              <li key={idx} className="flex items-start gap-2.5 text-xs text-ink-secondary">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
+        {/* Editorial Thesis Lead */}
+        <div className="border-l-2 border-accent pl-4 sm:pl-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
+            Executive Thesis
+          </p>
+          <p className="mt-1.5 font-display text-base font-medium leading-snug text-ink-primary sm:text-lg">
+            {answer.summary}
+          </p>
         </div>
-      )}
 
-      {/* Honest simulation notice */}
-      <div className="border-t border-border-subtle pt-3 text-[11px] text-ink-muted">
-        {answer.simulatedNotice}
+        {/* Analytical Body */}
+        <div className="space-y-4 text-sm leading-[1.75] text-ink-secondary sm:text-[15px]">
+          {answer.bodyParagraphs.map((paragraph, idx) => (
+            <p key={idx}>{paragraph}</p>
+          ))}
+        </div>
+
+        {/* Structured Key Points */}
+        {answer.keyTakeaways.length > 0 && (
+          <div className="border-t border-border-subtle pt-5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+              Key Takeaways
+            </p>
+            <ul className="mt-3 grid gap-2.5 sm:grid-cols-3">
+              {answer.keyTakeaways.map((point, idx) => (
+                <li
+                  key={idx}
+                  className="border border-border-subtle bg-canvas p-3.5 text-xs leading-relaxed text-ink-secondary"
+                >
+                  <span className="mb-1.5 block font-mono text-[10px] text-accent">
+                    0{idx + 1}
+                  </span>
+                  {point}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Simulation provenance footnote */}
+        <div className="border-t border-border-subtle pt-3 font-mono text-[11px] text-ink-muted">
+          {answer.simulatedNotice}
+        </div>
       </div>
     </article>
   );

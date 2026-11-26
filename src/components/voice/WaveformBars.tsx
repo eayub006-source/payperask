@@ -15,7 +15,7 @@ export const WaveformBars: React.FC<WaveformBarsProps> = ({
   active = false,
   interactive = false,
   onSeekRatio,
-  heightClass = 'h-12',
+  heightClass = 'h-14',
 }) => {
   const handleBarClick = (index: number) => {
     if (!interactive || !onSeekRatio || peaks.length === 0) return;
@@ -45,17 +45,29 @@ export const WaveformBars: React.FC<WaveformBarsProps> = ({
       role={interactive ? 'slider' : undefined}
       tabIndex={interactive ? 0 : undefined}
       onKeyDown={interactive ? handleSliderKeyDown : undefined}
-      aria-label={interactive ? 'Simulated audio waveform progress' : undefined}
+      aria-label={interactive ? 'Audio waveform progress' : undefined}
       aria-valuemin={interactive ? 0 : undefined}
       aria-valuemax={interactive ? 100 : undefined}
       aria-valuenow={interactive ? Math.round(progressRatio * 100) : undefined}
-      className={`flex w-full items-center gap-[1.5px] sm:gap-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 rounded ${heightClass}`}
+      className={`relative flex w-full items-center gap-[1.5px] sm:gap-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${heightClass}`}
     >
+      {/* Subtle studio center axis line */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border-subtle"
+      />
+
       {peaks.map((peak, idx) => {
         const barRatio = idx / Math.max(1, peaks.length - 1);
         const isPlayed = barRatio <= progressRatio;
+        const isPlayhead =
+          peaks.length > 1 && Math.abs(barRatio - progressRatio) < 1 / peaks.length;
+
         const dynamicScale = active
-          ? Math.min(1, Math.max(0.2, peak * (0.85 + Math.sin(idx * 1.4 + progressRatio * 36) * 0.18)))
+          ? Math.min(
+              1,
+              Math.max(0.16, peak * (0.84 + Math.sin(idx * 1.35 + progressRatio * 42) * 0.2))
+            )
           : peak;
 
         return (
@@ -66,18 +78,20 @@ export const WaveformBars: React.FC<WaveformBarsProps> = ({
             onClick={() => handleBarClick(idx)}
             tabIndex={-1}
             aria-hidden="true"
-            className={`group relative flex-1 min-w-0 h-full flex items-center justify-center focus:outline-none ${
+            className={`group relative z-10 flex-1 min-w-0 h-full flex items-center justify-center focus:outline-none ${
               interactive ? 'cursor-pointer' : 'cursor-default'
             }`}
           >
             <span
               style={{ height: `${Math.round(dynamicScale * 100)}%` }}
-              className={`w-full max-w-[4px] rounded-full transition-all duration-150 ${
-                isPlayed
+              className={`w-full max-w-[3px] transition-all duration-150 ${
+                isPlayhead && (active || progressRatio > 0)
+                  ? 'bg-ink-primary'
+                  : isPlayed
                   ? 'bg-accent'
                   : active
-                  ? 'bg-ink-secondary/45 group-hover:bg-ink-secondary/75'
-                  : 'bg-border-strong/70 group-hover:bg-ink-secondary/60'
+                  ? 'bg-ink-secondary/45 group-hover:bg-ink-secondary/80'
+                  : 'bg-border-strong group-hover:bg-ink-secondary/65'
               }`}
             />
           </button>

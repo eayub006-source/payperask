@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowUpRight, Clock, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowUpRight } from 'lucide-react';
 import { AnswerPanel } from '../components/chat/AnswerPanel';
 import { QuestionComposer } from '../components/chat/QuestionComposer';
 import { PaymentStatusCard } from '../components/payment/PaymentStatusCard';
@@ -14,13 +14,19 @@ import {
   SynthesizedVoiceResult,
 } from '../types';
 import {
+  formatDuration,
   formatNetworkLabel,
   formatUsdc,
   generateDemoId,
   QUESTION_PRICE_USDC,
 } from '../utils/format';
 
+interface WorkspaceRouteState {
+  prefillQuestion?: string;
+}
+
 export const Workspace: React.FC = () => {
+  const location = useLocation();
   const {
     settings,
     wallet,
@@ -35,6 +41,7 @@ export const Workspace: React.FC = () => {
   const [selectedVoiceId, setSelectedVoiceId] = useState(settings.defaultVoiceId);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [requestingQuote, setRequestingQuote] = useState(false);
+  const [regeneratingVoice, setRegeneratingVoice] = useState(false);
 
   const [phase, setPhase] = useState<PaymentPhase>('idle');
   const [quote, setQuote] = useState<PaymentQuote | null>(null);
@@ -51,6 +58,20 @@ export const Workspace: React.FC = () => {
     setSelectedVoiceId(settings.defaultVoiceId);
   }, [settings.defaultVoiceId]);
 
+  // Accept prefilled question dispatched from Quick Ask (Cmd+K) or Ledger
+  useEffect(() => {
+    const routeState = location.state as WorkspaceRouteState | null;
+    if (routeState?.prefillQuestion) {
+      setQuestion(routeState.prefillQuestion);
+      setValidationError(null);
+      setPhase('idle');
+      setQuote(null);
+      setAnswer(null);
+      setVoiceResult(null);
+      window.history.replaceState({}, '');
+    }
+  }, [location.state]);
+
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
@@ -60,8 +81,25 @@ export const Workspace: React.FC = () => {
     };
   }, []);
 
+  const usageInsights = useMemo(() => {
+    const settled = transactions.filter((t) => t.status === 'DEMO_COMPLETED');
+    const totalSpend = settled.reduce((sum, item) => sum + item.amountUsdc, 0);
+    const avgDuration =
+      settled.length > 0
+        ? Math.round(
+            settled.reduce((sum, item) => sum + item.durationSeconds, 0) / settled.length
+          )
+        : 0;
+    return {
+      settledCount: settled.length,
+      totalSpend,
+      avgDuration,
+    };
+  }, [transactions]);
+
   const isBusy =
     requestingQuote ||
+    regeneratingVoice ||
     phase === 'awaiting_signature' ||
     phase === 'settling_x402' ||
     phase === 'generating_answer' ||
@@ -76,7 +114,7 @@ export const Workspace: React.FC = () => {
       return;
     }
     if (trimmed.length < 8) {
-      setValidationError('Please enter a slightly more specific question (at least 8 characters).');
+      setValidationError('Please enter a more specific question (minimum 8 characters).');
       return;
     }
 
@@ -126,7 +164,7 @@ export const Workspace: React.FC = () => {
     if (activeWallet.usdcBalance < QUESTION_PRICE_USDC) {
       setPhase('failed');
       setErrorMessage(
-        'Insufficient simulated Devnet USDC balance. Open the wallet menu in the top bar and click "Top up" to reset your demo balance.'
+        'Insufficient simulated Devnet USDC balance. Open the wallet menu in the top bar and click "Top Up" to reset your demo balance.'
       );
       return;
     }
@@ -230,7 +268,24 @@ export const Workspace: React.FC = () => {
     }
   };
 
+  // Re-synthesize existing answer with currently selected voice profile (0.00 USDC)
+  const handleRegenerateVoice = async () => {
+    if (!answer || regeneratingVoice) return;
+    setRegeneratingVoice(true);
+    try {
+      const speechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`;
+      const nextVoice = await services.voice.synthesizeSpeech({
+        text: speechText,
+        voiceId: selectedVoiceId,
+      });
+      setVoiceResult(nextVoice);
+    } finally {
+      setRegeneratingVoice(false);
+    }
+  };
+
   const handleResetQuestion = () => {
+    abortControllerRef.current?.abort();
     setQuestion('');
     setValidationError(null);
     setErrorMessage(null);
@@ -243,59 +298,75 @@ export const Workspace: React.FC = () => {
 
   const recentCompleted = transactions
     .filter((t) => t.status === 'DEMO_COMPLETED')
-    .slice(0, 2);
+    .slice(0, 3);
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
-      {/* Workspace header */}
-      <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-wider text-accent">AI Voice Workspace</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink-primary sm:text-3xl">
-            Ask once. Pay {formatUsdc(QUESTION_PRICE_USDC)}.
-          </h1>
-          <p className="mt-1.5 text-xs text-ink-secondary">
-            Simulated {formatNetworkLabel(settings.network)} environment · Responses and audio are
-            generated locally in DEMO mode.
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+      {/* Studio Header + Usage Insights Strip */}
+      <div className="border-b border-border pb-6">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.16em] text-accent">
+              AUDIO BRIEFING STUDIO // {formatNetworkLabel(settings.network).toUpperCase()}
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-0.025em] text-ink-primary sm:text-4xl">
+              Ask once. Settle {formatUsdc(QUESTION_PRICE_USDC)}.
+            </h1>
+          </div>
+
+          <p className="max-w-sm text-xs leading-relaxed text-ink-secondary">
+            Simulated x402 V2 settlement, Gemini briefing synthesis, and ElevenLabs voice
+            mastering. Press <kbd className="border border-border px-1 font-mono text-[10px]">⌘K</kbd>{' '}
+            anytime for Quick Ask.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-canvas-elevated px-3 py-1.5 text-ink-secondary">
-            <ShieldCheck className="h-3.5 w-3.5 text-accent" />
-            <span>x402 V2 Demo</span>
-          </span>
-          <Link
-            to="/history"
-            className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-canvas-elevated px-3 py-1.5 text-ink-secondary transition-colors hover:border-border hover:text-ink-primary"
-          >
-            <Clock className="h-3.5 w-3.5" />
-            <span>History ({transactions.length})</span>
-          </Link>
+        {/* Usage Telemetry Bar */}
+        <div className="mt-6 grid grid-cols-2 divide-x divide-border-subtle border border-border-subtle bg-canvas-elevated sm:grid-cols-4">
+          <div className="px-4 py-3">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Questions Settled
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
+              {usageInsights.settledCount}{' '}
+              <span className="text-[10px] font-normal text-ink-muted">DEMO</span>
+            </p>
+          </div>
+          <div className="px-4 py-3">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Simulated Spend
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-accent">
+              {formatUsdc(usageInsights.totalSpend)}
+            </p>
+          </div>
+          <div className="border-t border-border-subtle px-4 py-3 sm:border-t-0">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Avg Audio Length
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
+              {usageInsights.avgDuration > 0 ? formatDuration(usageInsights.avgDuration) : '—'}
+            </p>
+          </div>
+          <div className="border-t border-border-subtle px-4 py-3 sm:border-t-0 flex items-center justify-between">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                Audit Log
+              </p>
+              <Link
+                to="/history"
+                className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs text-ink-primary hover:text-accent"
+              >
+                <span>{transactions.length} entries</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Main composer + payment status + answer */}
-      <div className="space-y-6">
-        <QuestionComposer
-          question={question}
-          onChangeQuestion={(val) => {
-            setQuestion(val);
-            if (validationError) setValidationError(null);
-            if (phase === 'review_required' || phase === 'wallet_required') {
-              setPhase('idle');
-              setQuote(null);
-            }
-          }}
-          selectedVoiceId={selectedVoiceId}
-          voices={voices}
-          onChangeVoice={setSelectedVoiceId}
-          onSubmitQuestion={handleReviewQuestion}
-          disabled={isBusy}
-          submitting={requestingQuote}
-          validationError={validationError}
-        />
-
+      {/* Main Studio Workflow */}
+      <div className="mt-8 space-y-8">
         <PaymentStatusCard
           phase={phase}
           question={question.trim()}
@@ -320,41 +391,65 @@ export const Workspace: React.FC = () => {
             answer={answer}
             voiceResult={voiceResult}
             autoPlay={settings.playback.autoPlayResponses}
+            regeneratingVoice={regeneratingVoice}
+            onRegenerateVoice={handleRegenerateVoice}
             onNewQuestion={handleResetQuestion}
           />
         )}
 
-        {/* Empty state / recent demo context when idle */}
+        <QuestionComposer
+          question={question}
+          onChangeQuestion={(val) => {
+            setQuestion(val);
+            if (validationError) setValidationError(null);
+            if (phase === 'review_required' || phase === 'wallet_required') {
+              setPhase('idle');
+              setQuote(null);
+            }
+          }}
+          selectedVoiceId={selectedVoiceId}
+          voices={voices}
+          onChangeVoice={setSelectedVoiceId}
+          onSubmitQuestion={handleReviewQuestion}
+          disabled={isBusy}
+          submitting={requestingQuote}
+          validationError={validationError}
+        />
+
+        {/* Recent Briefings Ledger Strip */}
         {phase === 'idle' && !answer && recentCompleted.length > 0 && (
-          <section className="pt-4">
+          <section aria-label="Recent Demo Briefings" className="pt-2">
             <div className="flex items-center justify-between border-b border-border-subtle pb-2.5">
-              <h2 className="text-xs font-medium uppercase tracking-wider text-ink-muted">
-                Recent Demo Queries
+              <h2 className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                RECENT DEMO BRIEFINGS // RELOAD INTO COMPOSER
               </h2>
               <Link
                 to="/history"
-                className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink-primary"
+                className="inline-flex items-center gap-1 font-mono text-xs text-ink-secondary hover:text-accent"
               >
-                View all
+                Full Ledger
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </Link>
             </div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+
+            <div className="divide-y divide-border-subtle border-b border-border-subtle">
               {recentCompleted.map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setQuestion(item.question)}
-                  className="group flex flex-col justify-between rounded-xl border border-border-subtle bg-canvas-elevated p-4 text-left transition-colors hover:border-border"
+                  onClick={() => {
+                    setQuestion(item.question);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="group flex w-full flex-col justify-between gap-2 py-3.5 text-left transition-colors hover:bg-canvas-elevated/70 sm:flex-row sm:items-center sm:px-2"
                 >
-                  <p className="line-clamp-2 text-xs font-medium leading-relaxed text-ink-primary group-hover:text-white">
+                  <p className="min-w-0 flex-1 truncate text-sm text-ink-primary group-hover:text-accent transition-colors">
                     {item.question}
                   </p>
-                  <div className="mt-3 flex items-center justify-between text-[11px] text-ink-muted">
-                    <span>{item.voiceName} · DEMO</span>
-                    <span className="font-mono text-ink-secondary">
-                      {formatUsdc(item.amountUsdc)}
-                    </span>
+                  <div className="flex shrink-0 items-center gap-4 font-mono text-[11px] text-ink-muted">
+                    <span>{item.voiceName}</span>
+                    <span>{formatDuration(item.durationSeconds)}</span>
+                    <span className="text-ink-secondary">{formatUsdc(item.amountUsdc)}</span>
                   </div>
                 </button>
               ))}

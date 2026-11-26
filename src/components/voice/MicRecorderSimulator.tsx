@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
-import { SAMPLE_PROMPTS } from '../../data/mockData';
+import { CURATED_PROMPTS } from '../../data/mockData';
 import { formatDuration } from '../../utils/format';
 
 interface MicRecorderSimulatorProps {
@@ -8,7 +8,7 @@ interface MicRecorderSimulatorProps {
   onTranscriptCaptured: (transcript: string) => void;
 }
 
-const LIVE_BARS = [0.4, 0.75, 0.95, 0.6, 0.85, 0.5, 0.7];
+const LIVE_LEVELS = [0.35, 0.8, 0.95, 0.55, 0.88, 0.45, 0.72, 0.6];
 
 export const MicRecorderSimulator: React.FC<MicRecorderSimulatorProps> = ({
   disabled = false,
@@ -29,11 +29,11 @@ export const MicRecorderSimulator: React.FC<MicRecorderSimulatorProps> = ({
     }, 1000);
 
     const autoStop = window.setTimeout(() => {
-      const prompt = SAMPLE_PROMPTS[sampleIndex % SAMPLE_PROMPTS.length];
+      const prompt = CURATED_PROMPTS[sampleIndex % CURATED_PROMPTS.length];
       setRecording(false);
       setSampleIndex((prev) => prev + 1);
       onTranscriptCaptured(prompt.voiceTranscriptSample);
-    }, 2800);
+    }, 2600);
 
     return () => {
       window.clearInterval(tick);
@@ -44,7 +44,7 @@ export const MicRecorderSimulator: React.FC<MicRecorderSimulatorProps> = ({
   const handleToggle = () => {
     if (disabled) return;
     if (recording) {
-      const prompt = SAMPLE_PROMPTS[sampleIndex % SAMPLE_PROMPTS.length];
+      const prompt = CURATED_PROMPTS[sampleIndex % CURATED_PROMPTS.length];
       setRecording(false);
       setSampleIndex((prev) => prev + 1);
       onTranscriptCaptured(prompt.voiceTranscriptSample);
@@ -65,16 +65,16 @@ export const MicRecorderSimulator: React.FC<MicRecorderSimulatorProps> = ({
             ? 'Stop simulated microphone capture'
             : 'Simulate voice question dictation'
         }
-        className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
+        className={`inline-flex items-center gap-2 border px-3 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
           recording
-            ? 'border-red-500/50 bg-red-500/10 text-red-300'
-            : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink-primary'
+            ? 'border-signal-crimson bg-signal-crimson/10 text-signal-crimson'
+            : 'border-border bg-canvas text-ink-secondary hover:border-accent hover:text-ink-primary'
         } disabled:opacity-50`}
       >
         {recording ? (
           <>
-            <Square className="h-3.5 w-3.5 fill-current text-red-400" />
-            <span>Stop ({formatDuration(elapsedSeconds)})</span>
+            <Square className="h-3 w-3 fill-current" />
+            <span>REC {formatDuration(elapsedSeconds)}</span>
           </>
         ) : (
           <>
@@ -87,18 +87,18 @@ export const MicRecorderSimulator: React.FC<MicRecorderSimulatorProps> = ({
       {recording && (
         <div
           aria-live="polite"
-          className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-[11px] text-ink-secondary"
+          className="hidden sm:inline-flex items-center gap-2 border border-border-subtle bg-canvas px-2.5 py-2 font-mono text-[10px] uppercase tracking-wider text-ink-secondary"
         >
-          <span className="flex h-3.5 items-center gap-0.5">
-            {LIVE_BARS.map((h, i) => (
+          <span className="flex h-3 items-center gap-[2px]">
+            {LIVE_LEVELS.map((h, i) => (
               <span
                 key={i}
                 style={{ height: `${Math.round(h * 100)}%` }}
-                className="w-0.5 animate-pulse rounded-full bg-accent"
+                className="w-[2px] animate-pulse bg-signal-crimson"
               />
             ))}
           </span>
-          <span>Simulating capture...</span>
+          <span>Capturing Demo Signal</span>
         </div>
       )}
     </div>
