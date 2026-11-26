@@ -1,74 +1,138 @@
 import { TransactionRecord, VoiceProfile } from '../types';
 
+export type PromptCategory = 'Protocol & Payments' | 'Economics' | 'Audio Architecture' | 'Security';
+
+export interface CuratedPrompt {
+  id: string;
+  category: PromptCategory;
+  label: string;
+  question: string;
+  voiceTranscriptSample: string;
+}
+
 export const VOICE_PROFILES: VoiceProfile[] = [
   {
     id: 'el_aria_studio',
     name: 'Aria',
-    descriptor: 'Calm analytical executive voice',
+    descriptor: 'Calm analytical executive briefing',
     accent: 'Neutral North American',
-    tone: 'Measured & crisp',
+    tone: 'Measured · 195 Hz',
     cadenceHz: 195,
     providerLabel: 'ElevenLabs Multilingual v2 (Simulated)',
   },
   {
     id: 'el_marcus_brief',
     name: 'Marcus',
-    descriptor: 'Low-register technical briefing voice',
+    descriptor: 'Low-register technical desk synthesis',
     accent: 'Transatlantic',
-    tone: 'Direct & authoritative',
+    tone: 'Direct · 142 Hz',
     cadenceHz: 142,
     providerLabel: 'ElevenLabs Turbo v2.5 (Simulated)',
   },
   {
     id: 'el_claire_research',
     name: 'Claire',
-    descriptor: 'Clear conversational research synthesis',
+    descriptor: 'Editorial research & policy narration',
     accent: 'British RP',
-    tone: 'Articulate & composed',
+    tone: 'Composed · 215 Hz',
     cadenceHz: 215,
     providerLabel: 'ElevenLabs Multilingual v2 (Simulated)',
   },
   {
     id: 'el_devon_concise',
     name: 'Devon',
-    descriptor: 'Fast-paced product & engineering cadence',
+    descriptor: 'Brisk engineering & systems breakdown',
     accent: 'US West Coast',
-    tone: 'Focused & brisk',
+    tone: 'Focused · 168 Hz',
     cadenceHz: 168,
     providerLabel: 'ElevenLabs Flash v2.5 (Simulated)',
   },
 ];
 
-export const SAMPLE_PROMPTS: {
-  label: string;
-  question: string;
-  voiceTranscriptSample: string;
-}[] = [
+export const PROMPT_CATEGORIES: PromptCategory[] = [
+  'Protocol & Payments',
+  'Economics',
+  'Audio Architecture',
+  'Security',
+];
+
+export const CURATED_PROMPTS: CuratedPrompt[] = [
   {
-    label: 'x402 micropayment architecture',
-    question: 'How does HTTP 402 work with Solana x402 V2 to meter individual AI API requests without user accounts?',
+    id: 'p_x402_stateless',
+    category: 'Protocol & Payments',
+    label: 'HTTP 402 stateless settlement',
+    question:
+      'How does HTTP 402 work with Solana x402 V2 to meter individual AI API requests without user accounts?',
     voiceTranscriptSample:
       'How does HTTP 402 work with Solana x402 V2 to meter individual AI API requests without user accounts?',
   },
   {
-    label: 'SaaS unit economics',
-    question: 'When does usage-based micropayment pricing outperform a $20/month AI subscription for infrequent power users?',
+    id: 'p_x402_headers',
+    category: 'Protocol & Payments',
+    label: 'X-PAYMENT header lifecycle',
+    question:
+      'Walk through the exact request-challenge-retry lifecycle of an x402 V2 payment header between browser and verifier.',
+    voiceTranscriptSample:
+      'Walk through the exact request challenge retry lifecycle of an x402 V2 payment header between browser and verifier.',
+  },
+  {
+    id: 'p_econ_break_even',
+    category: 'Economics',
+    label: '0.20 USDC vs. $20/mo subscriptions',
+    question:
+      'When does usage-based micropayment pricing outperform a $20/month AI subscription for infrequent power users?',
     voiceTranscriptSample:
       'When does usage-based micropayment pricing outperform a twenty dollar monthly AI subscription for infrequent power users?',
   },
   {
-    label: 'Latency budget breakdown',
-    question: 'What is the ideal end-to-end latency budget for combining Gemini inference with streaming ElevenLabs TTS?',
+    id: 'p_econ_card_rails',
+    category: 'Economics',
+    label: 'Why card rails fail below $1',
+    question:
+      'Why do fixed interchange fees make $0.20 per-query metering impossible on traditional card networks without credit packs?',
+    voiceTranscriptSample:
+      'Why do fixed interchange fees make twenty cent per query metering impossible on traditional card networks without credit packs?',
+  },
+  {
+    id: 'p_audio_latency',
+    category: 'Audio Architecture',
+    label: 'Sub-second Gemini + TTS pipeline',
+    question:
+      'What is the ideal end-to-end latency budget for combining Gemini inference with streaming ElevenLabs TTS?',
     voiceTranscriptSample:
       'What is the ideal end-to-end latency budget for combining Gemini inference with streaming ElevenLabs text to speech?',
   },
   {
-    label: 'Solana Devnet USDC flow',
-    question: 'Explain how SPL USDC transfer authorization prevents replay attacks in stateless pay-per-request backends.',
+    id: 'p_audio_cadence',
+    category: 'Audio Architecture',
+    label: 'Structuring prose for spoken clarity',
+    question:
+      'How should system prompts adapt written analytical answers so they sound natural and scannable when spoken aloud?',
+    voiceTranscriptSample:
+      'How should system prompts adapt written analytical answers so they sound natural and scannable when spoken aloud?',
+  },
+  {
+    id: 'p_sec_replay',
+    category: 'Security',
+    label: 'Preventing SPL replay attacks',
+    question:
+      'Explain how SPL USDC transfer authorization prevents replay attacks in stateless pay-per-request backends.',
     voiceTranscriptSample:
       'Explain how SPL USDC transfer authorization prevents replay attacks in stateless pay-per-request backends.',
   },
+  {
+    id: 'p_sec_atomic',
+    category: 'Security',
+    label: 'Atomic failure & refund guarantees',
+    question:
+      'How should a pay-per-ask gateway protect users if upstream voice synthesis fails after wallet authorization?',
+    voiceTranscriptSample:
+      'How should a pay-per-ask gateway protect users if upstream voice synthesis fails after wallet authorization?',
+  },
 ];
+
+// Preserved export alias for backward compatibility across existing components
+export const SAMPLE_PROMPTS = CURATED_PROMPTS.slice(0, 4);
 
 export const INITIAL_DEMO_TRANSACTIONS: TransactionRecord[] = [
   {

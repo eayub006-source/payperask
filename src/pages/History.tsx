@@ -1,17 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
   Check,
-  CheckCircle2,
+  ChevronDown,
   Copy,
-  FlaskConical,
-  Inbox,
   RotateCcw,
   Search,
   Trash2,
-  XCircle,
 } from 'lucide-react';
 import { useApp } from '../hooks/useAppContext';
 import { TransactionRecord, TransactionStatus } from '../types';
@@ -26,6 +23,7 @@ import {
 type StatusFilter = 'ALL' | TransactionStatus;
 
 export const History: React.FC = () => {
+  const navigate = useNavigate();
   const { transactions, clearTransactions, restoreSeedTransactions } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -46,10 +44,16 @@ export const History: React.FC = () => {
     });
   }, [transactions, statusFilter, searchQuery]);
 
-  const totalDemoVolume = useMemo(() => {
-    return transactions
-      .filter((t) => t.status === 'DEMO_COMPLETED')
-      .reduce((sum, item) => sum + item.amountUsdc, 0);
+  const metrics = useMemo(() => {
+    const settled = transactions.filter((t) => t.status === 'DEMO_COMPLETED');
+    const volume = settled.reduce((sum, item) => sum + item.amountUsdc, 0);
+    const totalAudioSec = settled.reduce((sum, item) => sum + item.durationSeconds, 0);
+    return {
+      totalCount: transactions.length,
+      settledCount: settled.length,
+      volume,
+      totalAudioSec,
+    };
   }, [transactions]);
 
   const handleCopyId = async (txPlaceholder: string) => {
@@ -62,92 +66,127 @@ export const History: React.FC = () => {
     }
   };
 
-  const renderStatusBadge = (tx: TransactionRecord) => {
+  const renderStatusPill = (tx: TransactionRecord) => {
     if (tx.status === 'DEMO_COMPLETED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-accent-muted px-2 py-0.5 text-[11px] font-medium text-accent">
-          <CheckCircle2 className="h-3 w-3" />
-          DEMO · Settled
+        <span className="inline-flex items-center gap-1.5 border border-accent/40 bg-accent-muted px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-accent">
+          <span className="h-1.5 w-1.5 bg-accent" />
+          DEMO · SETTLED
         </span>
       );
     }
     if (tx.status === 'DEMO_FAILED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-md border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-300">
-          <XCircle className="h-3 w-3" />
-          DEMO · Not Settled
+        <span className="inline-flex items-center gap-1.5 border border-signal-crimson/40 bg-signal-crimson/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-signal-crimson">
+          <span className="h-1.5 w-1.5 bg-signal-crimson" />
+          DEMO · ABORTED
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-        <AlertTriangle className="h-3 w-3" />
-        DEMO · Pending
+      <span className="inline-flex items-center gap-1.5 border border-signal-amber/40 bg-signal-amber/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-signal-amber">
+        <span className="h-1.5 w-1.5 bg-signal-amber" />
+        DEMO · PENDING
       </span>
     );
   };
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-      {/* Page header */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-wider text-accent">
-            Simulated x402 Ledger
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink-primary sm:text-3xl">
-            Transaction History
-          </h1>
-          <p className="mt-1.5 text-xs text-ink-secondary">
-            Local audit log of simulated questions, payment quotes, and placeholder transaction IDs.
-          </p>
+      {/* Editorial Ledger Header */}
+      <div className="border-b border-border pb-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.16em] text-accent">
+              SIMULATED x402 STATEMENT
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-0.025em] text-ink-primary sm:text-4xl">
+              Transaction Ledger
+            </h1>
+            <p className="mt-1.5 text-xs text-ink-secondary">
+              Local audit statement of simulated questions, 0.20 USDC quotes, and placeholder
+              settlement references.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {transactions.length > 0 ? (
+              <button
+                type="button"
+                onClick={clearTransactions}
+                className="inline-flex items-center gap-1.5 border border-border bg-canvas-elevated px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-signal-crimson hover:text-signal-crimson"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear Log
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={restoreSeedTransactions}
+                className="inline-flex items-center gap-1.5 border border-border bg-canvas-elevated px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Restore Samples
+              </button>
+            )}
+
+            <Link
+              to="/app"
+              className="inline-flex items-center gap-1.5 bg-accent px-4 py-2 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover"
+            >
+              Ask Question
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {transactions.length > 0 ? (
-            <button
-              type="button"
-              onClick={clearTransactions}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas-elevated px-3 py-1.5 text-xs text-ink-secondary transition-colors hover:border-red-500/40 hover:text-red-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear Demo Log
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={restoreSeedTransactions}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas-elevated px-3 py-1.5 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Restore Sample Records
-            </button>
-          )}
-          <Link
-            to="/app"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-canvas transition-colors hover:bg-accent-hover"
-          >
-            Ask Question
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+        {/* Summary Metrics Strip */}
+        <div className="mt-6 grid grid-cols-2 divide-x divide-border-subtle border border-border-subtle bg-canvas-elevated sm:grid-cols-4">
+          <div className="px-4 py-3">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Total Entries
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
+              {metrics.totalCount}
+            </p>
+          </div>
+          <div className="px-4 py-3">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Settled (Demo)
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
+              {metrics.settledCount}
+            </p>
+          </div>
+          <div className="border-t border-border-subtle px-4 py-3 sm:border-t-0">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Simulated Volume
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-accent">
+              {formatUsdc(metrics.volume)}
+            </p>
+          </div>
+          <div className="border-t border-border-subtle px-4 py-3 sm:border-t-0">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Synthesized Audio
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
+              {formatDuration(metrics.totalAudioSec)}
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Explicit DEMO banner */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-        <div className="flex items-center gap-2.5">
-          <FlaskConical className="h-4 w-4 shrink-0 text-amber-300" />
-          <span>
-            <strong>DEMO LEDGER:</strong> Every record below is a simulated local entry. Transaction
-            IDs are placeholders—not on-chain Solana signatures.
-          </span>
-        </div>
-        <span className="font-mono text-[11px] text-amber-300">
-          Simulated Spend: {formatUsdc(totalDemoVolume)}
+      {/* Explicit DEMO Notice */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-l-2 border-signal-amber bg-canvas-elevated px-4 py-3 font-mono text-xs text-ink-secondary">
+        <span>
+          <strong className="text-signal-amber">DEMO LEDGER //</strong> Every entry below is a
+          local simulation. Reference IDs are non-verifiable placeholders—not on-chain Solana
+          signatures.
         </span>
       </div>
 
-      {/* Filters */}
+      {/* Search & Filter Controls */}
       <div className="mt-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1 max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
@@ -155,27 +194,27 @@ export const History: React.FC = () => {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter by question, voice, or placeholder ID..."
-            className="w-full rounded-lg border border-border bg-canvas-elevated py-2 pl-9 pr-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-border-strong focus:outline-none"
+            placeholder="Search prompt, voice channel, or reference ID..."
+            className="w-full border border-border bg-canvas-elevated py-2 pl-9 pr-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {(
             [
               { value: 'ALL', label: 'All' },
               { value: 'DEMO_COMPLETED', label: 'Settled (Demo)' },
-              { value: 'DEMO_FAILED', label: 'Not Settled' },
+              { value: 'DEMO_FAILED', label: 'Aborted' },
             ] as { value: StatusFilter; label: string }[]
           ).map((tab) => (
             <button
               key={tab.value}
               type="button"
               onClick={() => setStatusFilter(tab.value)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                 statusFilter === tab.value
-                  ? 'border border-border bg-canvas-panel text-ink-primary'
-                  : 'border border-transparent text-ink-muted hover:text-ink-secondary'
+                  ? 'border border-accent bg-accent-muted text-accent'
+                  : 'border border-border-subtle bg-canvas-elevated text-ink-muted hover:text-ink-primary'
               }`}
             >
               {tab.label}
@@ -184,35 +223,36 @@ export const History: React.FC = () => {
         </div>
       </div>
 
-      {/* Records list or Empty State */}
+      {/* Statement Rows or Empty State */}
       {filteredTransactions.length === 0 ? (
-        <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-border bg-canvas-elevated px-6 py-16 text-center">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-canvas text-ink-muted">
-            <Inbox className="h-5 w-5" />
-          </span>
-          <h2 className="mt-4 text-sm font-semibold text-ink-primary">
-            No demo transactions found
-          </h2>
-          <p className="mt-1 max-w-sm text-xs leading-relaxed text-ink-muted">
-            {transactions.length === 0
-              ? 'Your local demo ledger is empty. Submit a question in the workspace or restore the sample records.'
-              : 'No simulated records match your current search or filter criteria.'}
+        <div className="mt-8 border border-border bg-canvas-elevated px-6 py-16 text-center">
+          <p className="font-mono text-xs uppercase tracking-[0.16em] text-ink-muted">
+            00 MATCHING ENTRIES
           </p>
-          <div className="mt-5 flex items-center gap-2.5">
+          <h2 className="mt-2 font-display text-xl font-semibold text-ink-primary">
+            {transactions.length === 0 ? 'Demo ledger is empty' : 'No matching ledger entries'}
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-ink-secondary">
+            {transactions.length === 0
+              ? 'Dispatch a question in the Audio Studio to record a simulated x402 settlement, or restore the sample transactions.'
+              : 'No simulated entries match your active search query or status filter.'}
+          </p>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             {transactions.length === 0 ? (
               <>
                 <button
                   type="button"
                   onClick={restoreSeedTransactions}
-                  className="rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs font-medium text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                  className="border border-border bg-canvas px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-ink-primary hover:border-border-strong"
                 >
-                  Load Sample Demo Data
+                  Restore Sample Records
                 </button>
                 <Link
                   to="/app"
-                  className="rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-canvas hover:bg-accent-hover"
+                  className="bg-accent px-4 py-2.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas hover:bg-accent-hover"
                 >
-                  Ask a Question
+                  Open Studio
                 </Link>
               </>
             ) : (
@@ -222,7 +262,7 @@ export const History: React.FC = () => {
                   setSearchQuery('');
                   setStatusFilter('ALL');
                 }}
-                className="rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs font-medium text-ink-secondary hover:text-ink-primary"
+                className="border border-border bg-canvas px-4 py-2 font-mono text-xs uppercase tracking-wider text-ink-primary hover:border-accent"
               >
                 Reset Filters
               </button>
@@ -230,22 +270,16 @@ export const History: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="mt-6 space-y-3">
+        <div className="mt-6 divide-y divide-border border-y border-border">
           {filteredTransactions.map((tx) => {
             const isExpanded = expandedId === tx.id;
             return (
-              <div
-                key={tx.id}
-                className="rounded-xl border border-border bg-canvas-elevated p-4 transition-colors hover:border-border-strong sm:p-5"
-              >
+              <div key={tx.id} className="py-5 transition-colors">
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                  <div className="space-y-1.5 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {renderStatusBadge(tx)}
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-                        DEMO
-                      </span>
-                      <span className="text-xs text-ink-muted">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {renderStatusPill(tx)}
+                      <span className="font-mono text-[11px] text-ink-muted">
                         {formatDateTime(tx.createdAt)}
                       </span>
                     </div>
@@ -253,42 +287,50 @@ export const History: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setExpandedId(isExpanded ? null : tx.id)}
-                      className="block text-left text-sm font-medium text-ink-primary hover:text-white"
+                      className="group flex w-full items-start justify-between gap-3 text-left"
                     >
-                      {tx.question}
+                      <span className="font-display text-base font-medium leading-snug text-ink-primary transition-colors group-hover:text-accent">
+                        {tx.question}
+                      </span>
+                      <ChevronDown
+                        className={`mt-1 h-4 w-4 shrink-0 text-ink-muted transition-transform ${
+                          isExpanded ? 'rotate-180 text-accent' : ''
+                        }`}
+                      />
                     </button>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-4 sm:flex-col sm:items-end sm:gap-1">
+                  <div className="flex shrink-0 items-baseline justify-between gap-4 sm:flex-col sm:items-end sm:gap-1">
                     <span className="font-mono text-sm font-semibold text-ink-primary">
                       {tx.status === 'DEMO_COMPLETED' ? formatUsdc(tx.amountUsdc) : '0.00 USDC'}
                     </span>
-                    <span className="text-[11px] text-ink-muted">
-                      Quote: {formatUsdc(tx.amountUsdc)}
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      Quote {formatUsdc(tx.amountUsdc)}
                     </span>
                   </div>
                 </div>
 
-                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-[11px] text-ink-muted">
+                {/* Metadata & Placeholder Reference Strip */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-ink-muted">
                   <div className="flex flex-wrap items-center gap-3">
                     <span>{formatNetworkLabel(tx.network)}</span>
-                    <span>·</span>
+                    <span>/</span>
                     <span>
-                      Voice: <strong className="font-medium text-ink-secondary">{tx.voiceName}</strong>
+                      Voice: <strong className="font-normal text-ink-secondary">{tx.voiceName}</strong>
                       {tx.durationSeconds > 0 ? ` (${formatDuration(tx.durationSeconds)})` : ''}
                     </span>
                   </div>
 
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-mono text-ink-secondary">
-                      Tx ID Placeholder: {truncateAddress(tx.txHashPlaceholder, 8, 5)}
+                    <span className="truncate text-ink-secondary">
+                      Placeholder ID: {truncateAddress(tx.txHashPlaceholder, 8, 5)}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleCopyId(tx.txHashPlaceholder)}
-                      title="Copy placeholder ID"
+                      title="Copy placeholder transaction reference"
                       aria-label="Copy transaction ID placeholder"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded border border-border bg-canvas text-ink-secondary hover:text-ink-primary"
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center border border-border bg-canvas-elevated text-ink-secondary hover:border-accent hover:text-ink-primary"
                     >
                       {copiedTxId === tx.txHashPlaceholder ? (
                         <Check className="h-3 w-3 text-accent" />
@@ -299,14 +341,29 @@ export const History: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Expandable Briefing Detail */}
                 {isExpanded && (
-                  <div className="mt-3.5 space-y-2 rounded-lg border border-border-subtle bg-canvas p-3.5 text-xs text-ink-secondary">
-                    <p className="font-medium text-ink-primary">{tx.answerSummary}</p>
+                  <div className="mt-4 space-y-3 border-l-2 border-accent bg-canvas-elevated p-4 animate-reveal-up">
+                    <p className="text-xs font-medium leading-relaxed text-ink-primary">
+                      {tx.answerSummary}
+                    </p>
                     {tx.answerBody?.map((para, idx) => (
-                      <p key={idx} className="leading-relaxed text-ink-muted">
+                      <p key={idx} className="text-xs leading-relaxed text-ink-secondary">
                         {para}
                       </p>
                     ))}
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate('/app', { state: { prefillQuestion: tx.question } })
+                        }
+                        className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-accent hover:text-accent-hover"
+                      >
+                        <span>Load Question in Studio</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

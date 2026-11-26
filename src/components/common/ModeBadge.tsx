@@ -1,5 +1,4 @@
 import React from 'react';
-import { FlaskConical, Radio } from 'lucide-react';
 import { RuntimeMode } from '../../types';
 
 interface ModeBadgeProps {
@@ -10,21 +9,21 @@ interface ModeBadgeProps {
 export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode = 'DEMO', showDetail = false }) => {
   if (mode === 'LIVE') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-muted px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-accent">
-        <Radio className="h-3 w-3" />
-        LIVE
+      <span className="inline-flex items-center gap-2 border border-accent/40 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-accent">
+        <span className="h-1.5 w-1.5 bg-accent" />
+        <span>LIVE · DEVNET</span>
       </span>
     );
   }
 
   return (
     <span
-      title="Simulated frontend mode: no real USDC transfers, AI API calls, or ElevenLabs voice credits are consumed."
-      className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-amber-300"
+      title="Simulation environment: local mock providers active. No real USDC settlement or external API calls are executed."
+      className="inline-flex items-center gap-2 border border-border bg-canvas-elevated px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-secondary"
     >
-      <FlaskConical className="h-3 w-3" />
-      <span>DEMO MODE</span>
-      {showDetail && <span className="hidden sm:inline text-amber-300/75">· Simulated x402 & TTS</span>}
+      <span className="h-1.5 w-1.5 bg-signal-amber animate-pulse-subtle" />
+      <span className="text-ink-primary">DEMO</span>
+      {showDetail && <span className="hidden sm:inline text-ink-muted">/ SIMULATED x402</span>}
     </span>
   );
 };

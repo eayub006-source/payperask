@@ -54,13 +54,13 @@ PayPerAsk pairs **HTTP 402 Payment Required (`x402 V2`)** on **Solana (`SPL USDC
 ## 4. Core Features
 
 - **Landing Page (`/`)**
-  - Product positioning (*"Intelligence without subscriptions."*), primary/secondary CTAs, and an interactive simulated product preview with switchable scenarios and waveform scrubbing.
-  - Three-step x402 payment walkthrough, `0.20 USDC` unit economics breakdown, and architecture overview.
-- **AI Voice Workspace (`/app`)**
-  - Clean prompt composer with sample prompts, keyboard shortcut (`Cmd/Ctrl + Enter`), and empty/short-input validation.
-  - Simulated microphone voice dictation (`Voice Input (Demo)`) with recording state feedback.
-  - Transparent `0.20 USDC` x402 V2 quote review, simulated Solana wallet connection, step-by-step settlement/synthesis progress indicator, and an optional failure-simulation toggle to verify atomic error handling.
-  - Structured response view with copy action, `New Question` reset, and an interactive waveform audio player (`Play/Pause`, keyboard/click scrubbing, `Replay`, speed cycling `0.9x–1.25x`, and `Mute`).
+  - Editorial fintech/audio launch page (*"Intelligence without subscriptions." / "Ask anything. Pay only for what you use."*), primary/secondary CTAs, and an interactive multi-channel briefing deck with live waveform scrubbing, variable speed, and tone toggle.
+  - Three-step HTTP 402 / Solana x402 walkthrough, interactive `0.20 USDC` monthly break-even calculator, architecture matrix, and launch CTA.
+- **Audio Briefing Studio (`/app`)**
+  - Studio console composer with categorized **Prompt Library** (`Protocol & Payments`, `Economics`, `Audio Architecture`, `Security`), 4-channel voice profile selector with one-click harmonic audition, global **Quick Ask (`Cmd/Ctrl + K`)** command modal, and **Usage Insights** telemetry (settled count, simulated spend, average audio length).
+  - Simulated microphone voice dictation (`Voice Input (Demo)`) with live level meters.
+  - Structured `0.20 USDC` x402 V2 payment authorization ticket, step-by-step settlement/synthesis telemetry, and atomic failure-simulation toggle.
+  - Editorial response briefing with `Copy Text`, `Re-Voice` (re-synthesize with another voice channel at `0.00 USDC`), `New Ask`, and an interactive waveform master player (`Play/Pause`, keyboard/click scrubbing, `Replay`, speed `0.9x–1.25x`, and `Mute`).
 - **Transaction History (`/history`)**
   - Searchable and status-filterable (`All`, `Settled (Demo)`, `Not Settled`) local ledger of simulated interactions.
   - Expandable response summaries, copyable placeholder transaction IDs, empty states, and one-click sample log restoration.
@@ -77,7 +77,8 @@ PayPerAsk pairs **HTTP 402 Payment Required (`x402 V2`)** on **Solana (`SPL USDC
 ### Active Frontend Stack
 - **React 18** + **TypeScript 5** (strict mode)
 - **Vite 6** (build tooling & `/api` dev server proxy)
-- **Tailwind CSS 3** (dark-first charcoal & emerald design tokens)
+- **Tailwind CSS 3** (warm obsidian `#0A0908` & electric lime `#D4FF33` fintech/audio studio design system)
+- **Self-Hosted Variable Typography** (`Space Grotesk Variable` display, `Plus Jakarta Sans Variable` UI prose, `JetBrains Mono Variable` financial/audio telemetry)
 - **React Router v7** (SPA client-side routing)
 - **Lucide React** (iconography)
 
@@ -103,7 +104,8 @@ payperask/
 │   │   │   └── QuestionComposer.tsx      # Prompt textarea, voice selector, sample chips
 │   │   ├── common/
 │   │   │   ├── BrandLogo.tsx             # Brand mark
-│   │   │   └── ModeBadge.tsx             # DEMO MODE / LIVE status badge
+│   │   │   ├── ModeBadge.tsx             # DEMO / LIVE status telemetry
+│   │   │   └── QuickAskModal.tsx         # Global Cmd/Ctrl+K Quick Ask launcher
 │   │   ├── layout/
 │   │   │   ├── AppShell.tsx              # Persistent header, main outlet, footer
 │   │   │   ├── Footer.tsx                # Footer links & demo disclosure

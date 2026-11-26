@@ -6,11 +6,74 @@
   html {
     scroll-behavior: smooth;
     color-scheme: dark;
+    background-color: #0a0908;
   }
 
   body {
-    background-color: #090a0d;
-    color: #f3f4f6;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    background-color: #0a0908;
+    color: #f5f2eb;
+    font-family: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: rgba(212, 255, 51, 0.24);
+    color: #f5f2eb;
+  }
+}
+
+/* Studio acoustic grid & subtle warm-lime atmospheric glow */
+.studio-grid-bg {
+  background-image: linear-gradient(to right, rgba(245, 242, 235, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(245, 242, 235, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.studio-glow {
+  background: radial-gradient(
+    65% 50% at 50% 0%,
+    rgba(212, 255, 51, 0.07) 0%,
+    rgba(10, 9, 8, 0) 100%
+  );
+}
+
+/* Custom range slider for studio output gain */
+input[type='range'].studio-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #24211d;
+  height: 4px;
+  border-radius: 2px;
+}
+
+input[type='range'].studio-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: #d4ff33;
+  cursor: pointer;
+  border: 1px solid #0a0908;
+}
+
+input[type='range'].studio-fader::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: #d4ff33;
+  cursor: pointer;
+  border: 1px solid #0a0908;
+}
+
+/* Respect reduced motion preferences across all animations & transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
