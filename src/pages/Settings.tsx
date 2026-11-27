@@ -113,15 +113,15 @@ export const Settings: React.FC = () => {
           {/* 01. Execution Environment */}
           <section id="environment" className="border border-border bg-canvas-elevated p-5 sm:p-6">
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
-              01 // EXECUTION ENVIRONMENT & AI ENGINE
+              01 // EXECUTION ENVIRONMENT, AI &amp; VOICE ENGINE
             </p>
             <h2 className="mt-1 font-display text-lg font-semibold text-ink-primary">
-              DEMO vs. LIVE Gemini AI Selection
+              DEMO vs. LIVE Gemini + ElevenLabs Selection
             </h2>
             <p className="mt-1 text-xs text-ink-secondary">
               Explicitly choose between deterministic local simulation and genuine server-side
-              Google Gemini answers. Real cryptocurrency payment processing remains disabled in
-              Phase 2B.
+              Google Gemini + ElevenLabs neural speech. Real cryptocurrency payment processing
+              remains disabled in Phase 2C (<code className="font-mono">DEMO</code> payments).
             </p>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -129,7 +129,7 @@ export const Settings: React.FC = () => {
                 type="button"
                 onClick={() => {
                   updateAiProviderMode('DEMO');
-                  notifySaved('AI synthesis engine set to DEMO');
+                  notifySaved('AI & voice engine set to DEMO');
                 }}
                 className={`border p-4 text-left transition-colors ${
                   settings.aiProviderMode === 'DEMO'
@@ -140,7 +140,7 @@ export const Settings: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-ink-primary">
                     <span className="h-2 w-2 bg-signal-amber" />
-                    DEMO AI ENGINE
+                    DEMO ENGINE
                   </span>
                   <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-ink-secondary">
                     {settings.aiProviderMode === 'DEMO' ? 'ACTIVE' : 'SELECT'}
@@ -156,7 +156,7 @@ export const Settings: React.FC = () => {
                 type="button"
                 onClick={() => {
                   updateAiProviderMode('LIVE');
-                  notifySaved('AI synthesis engine set to LIVE Google Gemini');
+                  notifySaved('Engine set to LIVE Google Gemini + ElevenLabs TTS');
                 }}
                 className={`border p-4 text-left transition-colors ${
                   settings.aiProviderMode === 'LIVE'
@@ -167,16 +167,17 @@ export const Settings: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-ink-primary">
                     <span className="h-2 w-2 bg-accent" />
-                    LIVE GEMINI AI
+                    LIVE GEMINI + ELEVENLABS
                   </span>
                   <span className="border border-accent/40 bg-canvas px-2 py-0.5 font-mono text-[10px] text-accent">
                     {settings.aiProviderMode === 'LIVE' ? 'ACTIVE' : 'SELECT'}
                   </span>
                 </div>
                 <p className="mt-2.5 text-xs leading-relaxed text-ink-secondary">
-                  Calls the real server-side Google Gemini SDK using Cloudflare Worker secret{' '}
-                  <code className="font-mono">GEMINI_API_KEY</code>. Payment &amp; audio remain
-                  simulated (<code className="font-mono">0.00 USDC</code> real charge).
+                  Calls server-side Google Gemini &amp; ElevenLabs TTS via Cloudflare Worker secrets{' '}
+                  <code className="font-mono">GEMINI_API_KEY</code> and{' '}
+                  <code className="font-mono">ELEVENLABS_API_KEY</code>. Payment remains simulated (
+                  <code className="font-mono">0.00 USDC</code> real charge).
                 </p>
               </button>
             </div>
@@ -187,7 +188,7 @@ export const Settings: React.FC = () => {
                 Real On-Chain x402 USDC Settlement &amp; Live Wallet Signing
               </span>
               <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-                DISABLED IN PHASE 2B
+                DEMO ONLY IN PHASE 2C
               </span>
             </div>
 
@@ -226,26 +227,24 @@ export const Settings: React.FC = () => {
               {backendStatus?.reachable && backendStatus.health && backendStatus.config ? (
                 <div className="mt-3 grid gap-2 border-t border-border-subtle pt-3 font-mono text-[11px] text-ink-secondary sm:grid-cols-2 lg:grid-cols-4">
                   <div>
-                    <span className="text-ink-muted">Gemini Secret:</span>{' '}
+                    <span className="text-ink-muted">Gemini:</span>{' '}
                     <span className="text-ink-primary">
-                      {backendStatus.health.integrations.gemini.configured
-                        ? 'Configured'
-                        : 'Not Set (Demo)'}
+                      {backendStatus.health.integrations.gemini.enabled
+                        ? `LIVE (${backendStatus.config.geminiModel})`
+                        : 'DEMO'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-ink-muted">Gemini Model:</span>{' '}
+                    <span className="text-ink-muted">ElevenLabs:</span>{' '}
                     <span className="text-ink-primary">
-                      {backendStatus.config.geminiModel} ({backendStatus.config.geminiApiVersion ?? 'v1beta'})
+                      {backendStatus.health.integrations.elevenlabs.enabled
+                        ? `LIVE (${backendStatus.config.elevenLabsModel ?? 'eleven_flash_v2_5'})`
+                        : 'DEMO'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-ink-muted">ElevenLabs Secret:</span>{' '}
-                    <span className="text-ink-primary">
-                      {backendStatus.health.integrations.elevenlabs.configured
-                        ? 'Configured'
-                        : 'Not Set (Demo)'}
-                    </span>
+                    <span className="text-ink-muted">Payments:</span>{' '}
+                    <span className="text-signal-amber">DEMO (Simulated x402)</span>
                   </div>
                   <div>
                     <span className="text-ink-muted">x402 Rail:</span>{' '}

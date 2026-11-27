@@ -3,6 +3,7 @@ import { MockGeminiAnswerProvider } from './ai/mockAiProvider';
 import { AIAnswerService } from './ai/types';
 import { MockSolanaWalletProvider, MockX402PaymentProvider } from './payments/mockPaymentProvider';
 import { PaymentProcessingService, WalletConnectionService } from './payments/types';
+import { LiveElevenLabsVoiceProvider } from './voice/liveElevenLabsProvider';
 import { MockElevenLabsVoiceProvider } from './voice/mockVoiceProvider';
 import { VoiceSynthesisService } from './voice/types';
 import { RuntimeMode } from '../types';
@@ -20,6 +21,7 @@ export interface ServiceContainer {
 const demoAiProvider = new MockGeminiAnswerProvider();
 const liveAiProvider = new LiveGeminiAnswerProvider();
 const demoVoiceProvider = new MockElevenLabsVoiceProvider();
+const liveVoiceProvider = new LiveElevenLabsVoiceProvider();
 const demoPaymentProvider = new MockX402PaymentProvider();
 const demoWalletProvider = new MockSolanaWalletProvider();
 
@@ -32,11 +34,18 @@ export function selectAIAnswerService(aiMode: RuntimeMode): AIAnswerService {
 }
 
 /**
+ * Explicit frontend Voice Synthesis provider selector (`DEMO` vs `LIVE` ElevenLabs TTS).
+ */
+export function selectVoiceSynthesisService(voiceMode: RuntimeMode): VoiceSynthesisService {
+  return voiceMode === 'LIVE' ? liveVoiceProvider : demoVoiceProvider;
+}
+
+/**
  * Explicit frontend provider factory.
- * - `payments`, `wallet`, and `voice` remain deterministic `DEMO` providers in Phase 2B
+ * - `payments` and `wallet` remain deterministic `DEMO` providers in Phase 2C
  *   (no real payment processing or production wallet signing is enabled yet).
- * - `ai` switches explicitly between `MockGeminiAnswerProvider` (`DEMO`) and
- *   `LiveGeminiAnswerProvider` (`LIVE` server-side Google Gemini API).
+ * - `ai` and `voice` switch explicitly between local `DEMO` simulation and
+ *   server-side `LIVE` Google Gemini + ElevenLabs TTS APIs.
  */
 export function createFrontendServices(
   mode: RuntimeMode,
@@ -46,7 +55,7 @@ export function createFrontendServices(
     mode: mode === 'LIVE' ? 'DEMO' : 'DEMO',
     aiMode,
     ai: selectAIAnswerService(aiMode),
-    voice: demoVoiceProvider,
+    voice: selectVoiceSynthesisService(aiMode),
     payments: demoPaymentProvider,
     wallet: demoWalletProvider,
   };

@@ -3,6 +3,11 @@ import { ApiError, ThinkingLevel } from '@google/genai/web';
 import workerEntry from '../src/worker/index';
 import { resetRateLimiterForTests } from '../src/worker/middleware/rateLimit';
 import {
+  ElevenLabsVoiceProvider,
+  resetElevenLabsAudioCacheForTests,
+  verifyAvailableElevenLabsVoices,
+} from '../src/worker/providers/elevenLabsProvider';
+import {
   buildModelSpecificGenerationConfig,
   GeminiAnswerProvider,
   type GenAIContentGenerator,
@@ -10,6 +15,7 @@ import {
   resetModelsProbeCacheForTests,
   verifyAvailableGeminiModels,
 } from '../src/worker/providers/geminiProvider';
+import { handleDevElevenLabsTtsPost } from '../src/worker/routes/devElevenLabsTts';
 import {
   DEV_AI_BRIDGE_EXPECTED_VALUE,
   DEV_AI_BRIDGE_HEADER,
@@ -54,8 +60,15 @@ async function runTests(): Promise<void> {
   assert.equal(healthJson.integrations.gemini.configured, true);
   assert.equal(healthJson.integrations.gemini.enabled, true);
   assert.equal(healthJson.integrations.gemini.mode, 'live_ready');
-  assert.equal(healthJson.integrations.elevenlabs.enabled, false);
+  assert.equal(healthJson.integrations.elevenlabs.configured, true);
+  assert.equal(healthJson.integrations.elevenlabs.enabled, true);
+  assert.equal(healthJson.integrations.elevenlabs.mode, 'live_ready');
   assert.equal(healthJson.integrations.x402Solana.enabled, false);
+  assert.deepEqual(healthJson.subsystemModes, {
+    gemini: 'LIVE',
+    elevenlabs: 'LIVE',
+    payments: 'DEMO',
+  });
 
   const configRes = await workerEntry.fetch(
     new Request('https://payperask.workers.dev/api/config'),
@@ -68,6 +81,8 @@ async function runTests(): Promise<void> {
   assert.equal(configText.includes('8xDemoVaultRecipientTokenAccount'), false);
   const configJson = JSON.parse(configText);
   assert.equal(configJson.liveGeminiAvailable, true);
+  assert.equal(configJson.liveElevenLabsAvailable, true);
+  assert.equal(configJson.features.liveElevenLabsEnabled, true);
   assert.equal(configJson.features.livePaymentsEnabled, false);
 
   // 2. Existing DEMO mode & primary /api/ask payment protection preserved
@@ -215,6 +230,29 @@ async function runTests(): Promise<void> {
     url: new URL('https://payperask.workers.dev/api/dev/gemini-ask'),
   };
 
+  resetElevenLabsAudioCacheForTests();
+  let bridgeElevenLabsCalls = 0;
+  const mockMp3Bytes = new Uint8Array(2048);
+  // Populate MPEG frame sync header (0xFF 0xFB) + dynamic payload bytes for peak extraction
+  mockMp3Bytes[0] = 0xff;
+  mockMp3Bytes[1] = 0xfb;
+  for (let i = 2; i < mockMp3Bytes.length; i += 1) {
+    mockMp3Bytes[i] = (i * 37) % 256;
+  }
+
+  const mockElevenLabsFetch: typeof fetch = async (input, init) => {
+    bridgeElevenLabsCalls += 1;
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    assert.equal(urlStr.includes('https://api.elevenlabs.io/v1/text-to-speech/9BWtsMINqrJLrRacOk9x'), true);
+    assert.equal(urlStr.includes('output_format=mp3_44100_128'), true);
+    const hdrs = new Headers(init?.headers);
+    assert.equal(hdrs.get('xi-api-key'), secretEnv.ELEVENLABS_API_KEY);
+    return new Response(mockMp3Bytes, {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    });
+  };
+
   const successBridgeRes = await handleDevGeminiAskPost(
     new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
       method: 'POST',
@@ -232,21 +270,33 @@ async function runTests(): Promise<void> {
     ctx,
     {},
     new AbortController().signal,
-    { geminiClientOverride: validGenerator }
+    {
+      geminiClientOverride: validGenerator,
+      elevenLabsFetchOverride: mockElevenLabsFetch,
+    }
   );
   assert.equal(successBridgeRes.status, 200);
   const successPayload = (await successBridgeRes.json()) as {
     aiMode: string;
+    voiceMode: string;
     paymentMode: string;
     paymentSimulated: boolean;
     settlement: { mode: string };
     answer: { mode: string };
+    voice: { mode: string; audioBase64?: string; audioContentType?: string; waveformPeaks: number[] };
   };
   assert.equal(successPayload.aiMode, 'LIVE');
+  assert.equal(successPayload.voiceMode, 'LIVE');
   assert.equal(successPayload.paymentMode, 'DEMO');
   assert.equal(successPayload.paymentSimulated, true);
   assert.equal(successPayload.settlement.mode, 'DEMO');
   assert.equal(successPayload.answer.mode, 'LIVE');
+  assert.equal(successPayload.voice.mode, 'LIVE');
+  assert.equal(successPayload.voice.audioContentType, 'audio/mpeg');
+  assert.equal(typeof successPayload.voice.audioBase64, 'string');
+  assert.equal((successPayload.voice.audioBase64 ?? '').length > 100, true);
+  assert.equal(successPayload.voice.waveformPeaks.length, 48);
+  assert.equal(bridgeElevenLabsCalls, 1);
   assert.equal(capturedConfig?.maxOutputTokens, 1536);
   assert.equal(capturedConfig?.responseMimeType, 'application/json');
   assert.equal(
@@ -583,7 +633,263 @@ async function runTests(): Promise<void> {
   }
   assert.equal(saw429, true, 'Expected 429 rate limit on /api/dev/gemini-ask after 10 requests');
 
-  console.log('[PASS] All Phase 2B Gemini, security, validation, and DEMO separation tests passed.');
+  // 6. Phase 2C — ElevenLabs Voice Synthesis, Caching, Fallbacks, Validation, Redaction & Health Probe
+  resetRateLimiterForTests();
+  resetElevenLabsAudioCacheForTests();
+
+  // 6a. Secret redaction covers ElevenLabs `sk_...` keys and `xi-api-key` headers
+  const redactedSk = redactSecretsFromText(
+    'Upstream failed with xi-api-key: sk_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6 and sk_live_9876543210abcdef123456'
+  );
+  assert.equal(redactedSk.includes('sk_a1b2c3d4'), false);
+  assert.equal(redactedSk.includes('sk_live_9876'), false);
+  assert.equal(redactedSk.includes('[REDACTED_ELEVENLABS_KEY]'), true);
+
+  // 6b. Missing ELEVENLABS_API_KEY fails closed when ElevenLabsVoiceProvider is invoked directly
+  const unconfiguredVoice = new ElevenLabsVoiceProvider({ apiKey: undefined });
+  assert.equal(unconfiguredVoice.selectionMode, 'live_unconfigured');
+  await assert.rejects(
+    () => unconfiguredVoice.synthesize('Brief protocol summary.', 'el_aria_studio'),
+    (err: unknown) => err instanceof HttpError && err.status === 503
+  );
+
+  // 6c. Voice ID 404 fallback + unpinned model 422 fallback + SHA-256 isolate cache hit
+  const attemptedCalls: Array<{ url: string; modelId: string }> = [];
+  const fallbackAwareFetch: typeof fetch = async (input, init) => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const parsedBody = JSON.parse(String(init?.body ?? '{}')) as { model_id: string };
+    attemptedCalls.push({ url: urlStr, modelId: parsedBody.model_id });
+
+    // Primary Callum voice returns 404 -> provider should fall back to George (JBFqnCBsd6RMkjVDRZzb)
+    if (urlStr.includes('N2lVS1w4EtoT3dr4eOWO')) {
+      return new Response(JSON.stringify({ detail: { status: 'voice_not_found' } }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    // Primary model `eleven_flash_v2_5` returns 422 -> unpinned provider should fall back to `eleven_multilingual_v2`
+    if (parsedBody.model_id === 'eleven_flash_v2_5') {
+      return new Response(JSON.stringify({ detail: { status: 'model_not_found' } }), {
+        status: 422,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(mockMp3Bytes, {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    });
+  };
+
+  const liveTtsProvider = new ElevenLabsVoiceProvider({
+    apiKey: secretEnv.ELEVENLABS_API_KEY,
+    fetchOverride: fallbackAwareFetch,
+  });
+
+  const synthOne = await liveTtsProvider.synthesize(
+    'Solana x402 binds HTTP 402 quotes to SPL token settlement.',
+    'el_marcus_brief'
+  );
+  assert.equal(synthOne.mode, 'LIVE');
+  assert.equal(synthOne.audioContentType, 'audio/mpeg');
+  assert.equal(Boolean(synthOne.audioBase64), true);
+  assert.equal(attemptedCalls.length, 3);
+  assert.equal(attemptedCalls[2]?.url.includes('JBFqnCBsd6RMkjVDRZzb'), true);
+  assert.equal(attemptedCalls[2]?.modelId, 'eleven_multilingual_v2');
+
+  // Re-synthesizing identical text + voice hits isolate SHA-256 cache (zero upstream calls)
+  const synthCached = await liveTtsProvider.synthesize(
+    'Solana x402 binds HTTP 402 quotes to SPL token settlement.',
+    'el_marcus_brief'
+  );
+  assert.equal(synthCached.audioBase64, synthOne.audioBase64);
+  assert.equal(attemptedCalls.length, 3, 'Expected cache hit without invoking fetch again');
+
+  // 6d. Oversized audio stream (>5 MiB) is rejected safely with 502 ELEVENLABS_RESPONSE_TOO_LARGE
+  const oversizedProvider = new ElevenLabsVoiceProvider({
+    apiKey: secretEnv.ELEVENLABS_API_KEY,
+    fetchOverride: async () =>
+      new Response(new Uint8Array(5 * 1024 * 1024 + 1024), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      }),
+  });
+  await assert.rejects(
+    () => oversizedProvider.synthesize('Oversized audio stream test.', 'el_claire_research'),
+    (err: unknown) =>
+      err instanceof HttpError && err.status === 502 && err.code === 'ELEVENLABS_RESPONSE_TOO_LARGE'
+  );
+
+  // 6e. Upstream 401 redacts `sk_...` secret and maps to safe 502 ELEVENLABS_AUTH_ERROR
+  const authFailProvider = new ElevenLabsVoiceProvider({
+    apiKey: secretEnv.ELEVENLABS_API_KEY,
+    fetchOverride: async () =>
+      new Response(`Invalid xi-api-key ${secretEnv.ELEVENLABS_API_KEY}`, { status: 401 }),
+  });
+  await assert.rejects(
+    () => authFailProvider.synthesize('Auth error redaction check.', 'el_devon_concise'),
+    (err: unknown) =>
+      err instanceof HttpError &&
+      err.status === 502 &&
+      err.code === 'ELEVENLABS_AUTH_ERROR' &&
+      !err.message.includes('sk_elevenlabs_secret')
+  );
+
+  // 6f. Graceful degradation on /api/dev/gemini-ask when ELEVENLABS_API_KEY is absent or fails
+  const geminiOnlyEnv: WorkerEnv = {
+    ...secretEnv,
+    ELEVENLABS_API_KEY: undefined,
+  };
+  const geminiOnlyRes = await handleDevGeminiAskPost(
+    new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+        'X-PAYMENT': 'x402-v2 demo_sig=gemini_only;payer=7xKXtg2C',
+      },
+      body: JSON.stringify({
+        question: 'What happens if Gemini is configured without ElevenLabs?',
+        voiceId: 'el_aria_studio',
+      }),
+    }),
+    geminiOnlyEnv,
+    { ...ctx, requestId: 'req_gemini_only' },
+    {},
+    new AbortController().signal,
+    { geminiClientOverride: validGenerator }
+  );
+  assert.equal(geminiOnlyRes.status, 200);
+  const geminiOnlyPayload = (await geminiOnlyRes.json()) as {
+    aiMode: string;
+    voiceMode: string;
+    voice: { mode: string; audioBase64?: string };
+  };
+  assert.equal(geminiOnlyPayload.aiMode, 'LIVE');
+  assert.equal(geminiOnlyPayload.voiceMode, 'DEMO');
+  assert.equal(geminiOnlyPayload.voice.mode, 'DEMO');
+  assert.equal(geminiOnlyPayload.voice.audioBase64, undefined);
+
+  // If ElevenLabs throws upstream 429 during /api/dev/gemini-ask, Gemini answer is preserved and voice falls back honestly to DEMO
+  const quotaFallbackRes = await handleDevGeminiAskPost(
+    new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+        'X-PAYMENT': 'x402-v2 demo_sig=tts_429;payer=7xKXtg2C',
+      },
+      body: JSON.stringify({
+        question: 'How does PayPerAsk handle ElevenLabs quota exhaustion gracefully?',
+        voiceId: 'el_aria_studio',
+      }),
+    }),
+    secretEnv,
+    { ...ctx, requestId: 'req_tts_fallback' },
+    {},
+    new AbortController().signal,
+    {
+      geminiClientOverride: validGenerator,
+      elevenLabsFetchOverride: async () => new Response('Quota exceeded', { status: 429 }),
+    }
+  );
+  assert.equal(quotaFallbackRes.status, 200);
+  const quotaFallbackJson = (await quotaFallbackRes.json()) as {
+    aiMode: string;
+    voiceMode: string;
+    voiceWarning?: { code: string };
+  };
+  assert.equal(quotaFallbackJson.aiMode, 'LIVE');
+  assert.equal(quotaFallbackJson.voiceMode, 'DEMO');
+  assert.equal(quotaFallbackJson.voiceWarning?.code, 'ELEVENLABS_RATE_LIMITED');
+
+  // 6g. Controlled /api/dev/elevenlabs-tts endpoint guards (header, 402 payment, validation, binary MP3)
+  const missingBridgeTts = await workerEntry.fetch(
+    new Request('https://payperask.workers.dev/api/dev/elevenlabs-tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello world briefing.', voiceId: 'el_aria_studio' }),
+    }),
+    secretEnv
+  );
+  assert.equal(missingBridgeTts.status, 403);
+
+  const unpaidTts = await workerEntry.fetch(
+    new Request('https://payperask.workers.dev/api/dev/elevenlabs-tts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+      },
+      body: JSON.stringify({ text: 'Hello world briefing.', voiceId: 'el_aria_studio' }),
+    }),
+    secretEnv
+  );
+  assert.equal(unpaidTts.status, 402);
+
+  const binaryTtsRes = await handleDevElevenLabsTtsPost(
+    new Request('https://payperask.workers.dev/api/dev/elevenlabs-tts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+        'X-PAYMENT': 'x402-v2 demo_sig=tts_bin;payer=7xKXtg2C',
+      },
+      body: JSON.stringify({
+        text: 'Synthesize binary MP3 stream for HTML5 audio player.',
+        voiceId: 'el_claire_research',
+        responseFormat: 'binary',
+      }),
+    }),
+    secretEnv,
+    {
+      requestId: 'req_tts_bin',
+      clientIp: '198.51.100.44',
+      startedAtMs: Date.now(),
+      url: new URL('https://payperask.workers.dev/api/dev/elevenlabs-tts'),
+    },
+    {},
+    new AbortController().signal,
+    {
+      elevenLabsFetchOverride: async () =>
+        new Response(mockMp3Bytes, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } }),
+    }
+  );
+  assert.equal(binaryTtsRes.status, 200);
+  assert.equal(binaryTtsRes.headers.get('Content-Type'), 'audio/mpeg');
+  assert.equal(binaryTtsRes.headers.get('X-PayPerAsk-Voice-Mode'), 'LIVE');
+  assert.equal(binaryTtsRes.headers.get('X-PayPerAsk-Payment-Mode'), 'DEMO');
+  const binaryBytes = new Uint8Array(await binaryTtsRes.arrayBuffer());
+  assert.equal(binaryBytes.byteLength, mockMp3Bytes.byteLength);
+
+  // 6h. /api/health?verifyVoices=1 non-billable voice catalog probe
+  resetElevenLabsAudioCacheForTests();
+  const verifyVoicesResult = await verifyAvailableElevenLabsVoices({
+    apiKey: secretEnv.ELEVENLABS_API_KEY,
+    configuredModel: 'eleven_flash_v2_5',
+    fetchOverride: async () =>
+      new Response(
+        JSON.stringify({
+          voices: [
+            { voice_id: '9BWtsMINqrJLrRacOk9x', name: 'Aria' },
+            { voice_id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum' },
+            { voice_id: 'Xb7hH8MSUJpSbSDYk0k2', name: 'Alice' },
+            { voice_id: 'cjVigY5qzO86Huf0OWal', name: 'Eric' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      ),
+  });
+  assert.equal(verifyVoicesResult.reachable, true);
+  assert.equal(verifyVoicesResult.totalVoicesReturned, 4);
+  assert.equal(verifyVoicesResult.mappedProfilesAvailable.el_aria_studio, true);
+  assert.equal(verifyVoicesResult.mappedProfilesAvailable.el_marcus_brief, true);
+  assert.equal(verifyVoicesResult.mappedProfilesAvailable.el_claire_research, true);
+  assert.equal(verifyVoicesResult.mappedProfilesAvailable.el_devon_concise, true);
+
+  console.log(
+    '[PASS] All Phase 2C Gemini + ElevenLabs TTS, caching, security, validation, and DEMO separation tests passed.'
+  );
 }
 
 runTests().catch((err) => {

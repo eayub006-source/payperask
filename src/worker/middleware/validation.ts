@@ -7,6 +7,11 @@ export interface ValidatedQuestionPayload {
   voiceId: string;
 }
 
+export interface ValidatedSpeechPayload {
+  text: string;
+  voiceId: string;
+}
+
 /**
  * Enforces strict request payload size, content-type, and JSON object parsing.
  */
@@ -114,5 +119,56 @@ export function validateQuestionInput(body: Record<string, unknown>): ValidatedQ
   return {
     question: sanitized,
     voiceId,
+  };
+}
+
+/**
+ * Validates text and studio voice profile ID for standalone TTS synthesis (`POST /api/dev/elevenlabs-tts`).
+ */
+export function validateSpeechInput(body: Record<string, unknown>): ValidatedSpeechPayload {
+  const rawText = body.text;
+  if (typeof rawText !== 'string') {
+    throw new HttpError(400, 'INVALID_SPEECH_TEXT', 'Field "text" must be a non-empty string.');
+  }
+
+  const sanitized = rawText
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (sanitized.length < SECURITY_LIMITS.MIN_VOICE_TEXT_LENGTH) {
+    throw new HttpError(
+      400,
+      'EMPTY_SPEECH_TEXT',
+      `Speech text must be at least ${SECURITY_LIMITS.MIN_VOICE_TEXT_LENGTH} characters long.`
+    );
+  }
+
+  if (sanitized.length > SECURITY_LIMITS.MAX_VOICE_TEXT_LENGTH) {
+    throw new HttpError(
+      400,
+      'SPEECH_TEXT_TOO_LONG',
+      `Speech text must not exceed ${SECURITY_LIMITS.MAX_VOICE_TEXT_LENGTH} characters.`
+    );
+  }
+
+  const rawVoiceId = body.voiceId;
+  if (rawVoiceId !== undefined && typeof rawVoiceId !== 'string') {
+    throw new HttpError(400, 'INVALID_VOICE_ID', 'Field "voiceId" must be a string.');
+  }
+
+  const normalizedVoiceId =
+    typeof rawVoiceId === 'string' && rawVoiceId.trim()
+      ? rawVoiceId.trim()
+      : VOICE_PROFILES[0].id;
+
+  const matchedVoice = VOICE_PROFILES.find((v) => v.id === normalizedVoiceId);
+  if (!matchedVoice) {
+    throw new HttpError(400, 'UNKNOWN_VOICE_ID', 'Requested voice profile is not supported.');
+  }
+
+  return {
+    text: sanitized,
+    voiceId: matchedVoice.id,
   };
 }

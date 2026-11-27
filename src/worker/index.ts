@@ -5,6 +5,7 @@ import {
 import { withRequestTimeout } from './middleware/timeout';
 import { handleAskPost } from './routes/ask';
 import { handleConfigGet } from './routes/config';
+import { handleDevElevenLabsTtsPost } from './routes/devElevenLabsTts';
 import { handleDevGeminiAskPost } from './routes/devGeminiAsk';
 import { handleHealthGet } from './routes/health';
 import type { RequestContext, WorkerEnv } from './types';
@@ -88,6 +89,17 @@ async function routeApiRequest(
             throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Use POST for /api/dev/gemini-ask.');
           }
           return await handleDevGeminiAskPost(request, env, ctx, rateHeaders, signal);
+        }
+
+        if (normalizedPath === '/api/dev/elevenlabs-tts') {
+          if (request.method !== 'POST') {
+            throw new HttpError(
+              405,
+              'METHOD_NOT_ALLOWED',
+              'Use POST for /api/dev/elevenlabs-tts.'
+            );
+          }
+          return await handleDevElevenLabsTtsPost(request, env, ctx, rateHeaders, signal);
         }
 
         throw new HttpError(

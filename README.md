@@ -4,8 +4,8 @@
 
 PayPerAsk is an AI voice assistant that allows users to pay per question instead of subscribing to monthly AI plans. It combines **Google Gemini** for intelligent responses, **ElevenLabs** for natural voice generation, and **Solana x402** for micropayments.
 
-> **Current Version — Phase 2B Real Google Gemini Integration (`DEMO` Payment + Explicit `DEMO` / `LIVE` Gemini AI)**
-> PayPerAsk runs as an integrated **Cloudflare Worker + React/Vite SPA** deployment. Users can explicitly switch the AI Synthesis Engine between **DEMO AI** (local deterministic simulation) and **LIVE Gemini** (genuine server-side Google Gemini API via `@google/genai` reading the Cloudflare Worker secret `GEMINI_API_KEY`). **Real cryptocurrency payment settlement and live ElevenLabs neural audio remain intentionally disabled in Phase 2B**; payments and audio envelopes remain clearly labeled `DEMO` with `0.00 USDC` real charge.
+> **Current Version — Phase 2C Real Google Gemini + ElevenLabs Neural TTS Integration (`DEMO` Payment + Explicit `DEMO` / `LIVE` AI & Voice)**
+> PayPerAsk runs as an integrated **Cloudflare Worker + React/Vite SPA** deployment. Users can explicitly switch between **DEMO Mode** (local deterministic simulation) and **LIVE AI + Voice** (genuine server-side Google Gemini API via `@google/genai` + genuine server-side **ElevenLabs Text-to-Speech API** reading `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` exclusively from Cloudflare Worker secrets). **Solana x402 payment settlement remains strictly in DEMO mode** with all receipts clearly marked as simulated (`0.00 USDC` real charge).
 
 ---
 
@@ -82,14 +82,14 @@ PayPerAsk pairs **HTTP 402 Payment Required (`x402 V2`)** on **Solana (`SPL USDC
 - **React Router v7** (SPA client-side routing)
 - **Lucide React** (iconography)
 
-### Active Cloudflare Worker Backend Stack (Phase 2B)
+### Active Cloudflare Worker Backend Stack (Phase 2C)
 - **Cloudflare Workers Runtime** (`wrangler.jsonc` with `ASSETS` static binding + `run_worker_first: ["/api/*"]` + `previews: {}`)
 - **Official Google Gen AI SDK (`@google/genai`)** (`GeminiAnswerProvider` targeting `gemini-3.5-flash-lite` on `v1beta` with `thinkingLevel: 'MINIMAL'`, reading `GEMINI_API_KEY` exclusively from Cloudflare Worker Secrets, structured JSON schema output, server-side `models.list` verification, bounded input/output token limits, and upstream error mapping)
-- **Controlled Phase 2B Integration Bridge (`POST /api/dev/gemini-ask`)** — Preserves strict `POST /api/ask` x402 payment protection while allowing explicit `DEMO`-authorized requests (`X-PayPerAsk-Dev-AI-Bridge` + simulated `X-PAYMENT` proof) to generate genuine Gemini answers without claiming real USDC settlement
-- **Security Guardrails:** Request body size & question length validation (`8–1000` chars), `1536` max output tokens, `10 req/min` per-IP live Gemini rate limit, execution timeouts (`AbortSignal`), and full secret redaction (`AIza...` and `AQ.` formats)
+- **Official ElevenLabs Text-to-Speech API (`ElevenLabsVoiceProvider`)** — Reads `ELEVENLABS_API_KEY` exclusively from Cloudflare Worker Secrets (`POST /v1/text-to-speech/{voice_id}?output_format=mp3_44100_128` using `eleven_flash_v2_5` with `eleven_multilingual_v2` fallback, maps Aria/Marcus/Claire/Devon profiles with voice fallbacks, enforces `5 MiB` audio response ceiling, and caches synthesized MP3 audio per isolate + client Blob URL cache so replays never incur extra TTS charges)
+- **Controlled Phase 2B/2C Integration Bridges (`POST /api/dev/gemini-ask`, `POST /api/dev/elevenlabs-tts`)** — Preserves strict `POST /api/ask` x402 payment protection while allowing explicit `DEMO`-authorized requests (`X-PayPerAsk-Dev-AI-Bridge` + simulated `X-PAYMENT` proof) to generate genuine Gemini answers and ElevenLabs MP3 audio without claiming real USDC settlement
+- **Security Guardrails:** Request body size & question/speech length validation, `1536` max output tokens, `5 MiB` max audio binary limit, `10 req/min` Gemini + `12 req/min` TTS per-IP rate limits, execution timeouts (`AbortSignal`), and full secret redaction (`AIza...`, `AQ.`, and `sk_...` formats)
 
-### Prepared Target Integrations (Next Phases)
-- **ElevenLabs Text-to-Speech API** (`ElevenLabsVoiceProvider` — server-side neural voice synthesis via Worker secret `ELEVENLABS_API_KEY`)
+### Prepared Target Integrations (Next Phase)
 - **Solana x402 V2 Payment Protocol** (`SolanaX402PaymentProvider` — `exact` scheme, Devnet USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`, CAIP-2 `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, Phantom/Solflare/Backpack frontend wallet adapter)
 
 ---

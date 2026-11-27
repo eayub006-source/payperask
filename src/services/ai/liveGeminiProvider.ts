@@ -1,13 +1,19 @@
 import { AIAnswerResult } from '../../types';
 import { appConfig } from '../../utils/env';
+import {
+  hydrateServerVoicePayload,
+  ServerVoiceWirePayload,
+} from '../voice/audioBlobCache';
 import { AIAnswerService, GenerateAnswerInput } from './types';
 
 interface DevGeminiBridgeResponse {
   requestId: string;
   aiMode: 'LIVE';
+  voiceMode?: 'LIVE' | 'DEMO';
   paymentMode: 'DEMO';
   paymentSimulated: boolean;
   answer: AIAnswerResult;
+  voice?: ServerVoiceWirePayload;
 }
 
 interface BackendApiErrorPayload {
@@ -85,9 +91,14 @@ export class LiveGeminiAnswerProvider implements AIAnswerService {
       throw new Error('Backend returned an unexpected Gemini response format.');
     }
 
+    const bundledVoice = payload.voice
+      ? hydrateServerVoicePayload(payload.voice)
+      : undefined;
+
     return {
       ...payload.answer,
       mode: 'LIVE',
+      ...(bundledVoice ? { bundledVoice } : {}),
     };
   }
 }

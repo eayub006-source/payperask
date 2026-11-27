@@ -24,6 +24,8 @@ export interface WorkerEnv {
   PAYPERASK_MODE?: string;
   GEMINI_MODEL?: string;
   GEMINI_API_VERSION?: string;
+  ELEVENLABS_MODEL?: string;
+  ELEVENLABS_OUTPUT_FORMAT?: string;
   SOLANA_NETWORK?: string;
   QUESTION_PRICE_USDC?: string;
   X402_FACILITATOR_URL?: string;
@@ -65,6 +67,16 @@ export interface GeminiModelCatalogSnapshot {
   errorMessage?: string;
 }
 
+export interface ElevenLabsVoiceCatalogSnapshot {
+  checkedAt: string;
+  reachable: boolean;
+  configuredModel: string;
+  totalVoicesReturned: number;
+  mappedProfilesAvailable: Record<string, boolean>;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface IntegrationReadiness {
   configured: boolean;
   enabled: boolean;
@@ -72,6 +84,7 @@ export interface IntegrationReadiness {
   mode: ProviderSelectionMode;
   model?: string;
   modelVerification?: GeminiModelCatalogSnapshot;
+  voiceVerification?: ElevenLabsVoiceCatalogSnapshot;
 }
 
 export interface HealthApiResponse {
@@ -80,6 +93,11 @@ export interface HealthApiResponse {
   status: 'ok' | 'degraded';
   environment: RuntimeEnvironment;
   mode: RuntimeExecutionMode;
+  subsystemModes: {
+    gemini: RuntimeExecutionMode;
+    elevenlabs: RuntimeExecutionMode;
+    payments: RuntimeExecutionMode;
+  };
   timestamp: string;
   requestId: string;
   integrations: {
@@ -94,8 +112,10 @@ export interface PublicConfigApiResponse {
   mode: RuntimeExecutionMode;
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
+  liveElevenLabsAvailable: boolean;
   geminiModel: string;
   geminiApiVersion: string;
+  elevenLabsModel: string;
   payment: {
     amountUsdc: number;
     amountAtomicUnits: string;
@@ -116,6 +136,8 @@ export interface PublicConfigApiResponse {
     requestTimeoutMs: number;
     rateLimitPerMinute: number;
     liveGeminiRateLimitPerMinute: number;
+    liveTtsRateLimitPerMinute: number;
+    maxVoiceTextLength: number;
   };
   voices: VoiceProfile[];
   features: {
@@ -124,6 +146,7 @@ export interface PublicConfigApiResponse {
     liveGeminiEnabled: boolean;
     liveGeminiDevBridgeEnabled: boolean;
     liveElevenLabsEnabled: boolean;
+    liveElevenLabsDevBridgeEnabled: boolean;
     voiceRegenerationFree: boolean;
     mainnetEnabled: boolean;
   };
@@ -200,11 +223,14 @@ export interface ServerVoiceSynthesisOutput {
   audioId: string;
   voiceId: string;
   voiceName: string;
+  elevenLabsVoiceId?: string;
+  modelId?: string;
   durationSeconds: number;
   waveformPeaks: number[];
   transcript: string;
   audioContentType?: 'audio/mpeg';
   audioBase64?: string;
+  cached?: boolean;
   mode: RuntimeExecutionMode;
   simulatedNotice?: string;
 }

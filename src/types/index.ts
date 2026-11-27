@@ -62,11 +62,14 @@ export interface SynthesizedVoiceResult {
   audioId: string;
   voiceId: string;
   voiceName: string;
+  modelId?: string;
   durationSeconds: number;
   waveformPeaks: number[];
   transcript: string;
-  /** Optional stream or blob URL populated by the backend ElevenLabs provider in LIVE mode */
+  /** Playable Blob/stream URL populated by the backend ElevenLabs provider in LIVE mode */
   audioUrl?: string;
+  audioContentType?: string;
+  cached?: boolean;
   mode: RuntimeMode;
   simulatedNotice: string;
 }
@@ -82,6 +85,8 @@ export interface AIAnswerResult {
   createdAt: string;
   mode: RuntimeMode;
   simulatedNotice: string;
+  /** Pre-synthesized server-side voice briefing returned alongside LIVE Gemini execution */
+  bundledVoice?: SynthesizedVoiceResult;
 }
 
 export type TransactionStatus =

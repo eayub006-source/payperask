@@ -1,8 +1,13 @@
-import { SynthesizedVoiceResult, VoiceProfile } from '../../types';
+import {
+  PaymentAuthorizationResult,
+  SynthesizedVoiceResult,
+  VoiceProfile,
+} from '../../types';
 
 export interface SynthesizeVoiceInput {
   text: string;
   voiceId: string;
+  paymentProof?: PaymentAuthorizationResult;
   signal?: AbortSignal;
 }
 
