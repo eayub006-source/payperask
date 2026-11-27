@@ -20,6 +20,7 @@ import { formatNetworkLabel, formatUsdc, truncateAddress } from '../../utils/for
 interface PaymentStatusCardProps {
   phase: PaymentPhase;
   aiMode?: RuntimeMode;
+  voiceMode?: RuntimeMode;
   question: string;
   quote: PaymentQuote | null;
   authorization: PaymentAuthorizationResult | null;
@@ -35,6 +36,7 @@ interface PaymentStatusCardProps {
 export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
   phase,
   aiMode = 'DEMO',
+  voiceMode = 'DEMO',
   question,
   quote,
   authorization,
@@ -83,12 +85,16 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               ? 'Verifying x402 Header Payload'
               : phase === 'generating_answer'
               ? aiMode === 'LIVE'
-                ? 'Synthesizing Briefing (Google Gemini LIVE)'
+                ? 'Synthesizing Briefing + Voice (Google Gemini & ElevenLabs LIVE)'
                 : 'Synthesizing Briefing (Gemini Demo)'
               : phase === 'synthesizing_voice'
-              ? 'Rendering Audio Envelope (ElevenLabs Demo)'
+              ? voiceMode === 'LIVE'
+                ? 'Rendering Neural Audio (ElevenLabs LIVE)'
+                : 'Rendering Audio Envelope (ElevenLabs Demo)'
               : phase === 'completed'
-              ? aiMode === 'LIVE'
+              ? aiMode === 'LIVE' && voiceMode === 'LIVE'
+                ? 'LIVE Gemini + ElevenLabs Ready · Demo Payment Receipt'
+                : aiMode === 'LIVE'
                 ? 'Live Gemini Answer Ready · Demo Payment Receipt'
                 : 'Settled · Demo Receipt Issued'
               : 'Execution Interrupted'}
@@ -203,7 +209,8 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               {
                 key: 'voice',
                 step: '03',
-                label: 'Voice Mastering',
+                label:
+                  aiMode === 'LIVE' ? 'ElevenLabs LIVE TTS' : 'Voice Mastering (Demo)',
                 done: false,
                 active: phase === 'synthesizing_voice',
               },
@@ -234,7 +241,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
           </div>
           <p className="font-mono text-[11px] text-ink-muted">
             {aiMode === 'LIVE'
-              ? 'HYBRID PIPELINE // Real server-side Google Gemini API active. Payment & voice remain simulated in DEMO mode (0.00 real USDC charged).'
+              ? 'HYBRID PIPELINE // Real server-side Google Gemini + ElevenLabs TTS active. x402 payment remains simulated in DEMO mode (0.00 real USDC charged).'
               : 'DEMO PIPELINE // Simulated local execution—no on-chain funds or external API keys used.'}
           </p>
         </div>

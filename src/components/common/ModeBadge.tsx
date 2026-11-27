@@ -24,11 +24,11 @@ export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }
   if (aiMode === 'LIVE') {
     return (
       <span
-        title="LIVE Gemini AI enabled (server-side GEMINI_API_KEY). Payment & audio remain simulated in DEMO mode (0.00 real USDC charged)."
+        title="LIVE Gemini AI + ElevenLabs Neural TTS enabled via Cloudflare Worker secrets. x402 payment remains simulated in DEMO mode (0.00 real USDC charged)."
         className="inline-flex items-center gap-2 border border-accent/50 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-accent"
       >
         <span className="h-1.5 w-1.5 bg-accent" />
-        <span>LIVE AI</span>
+        <span>LIVE AI + TTS</span>
         <span className="text-ink-secondary">· DEMO PAY</span>
       </span>
     );

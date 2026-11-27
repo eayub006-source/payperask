@@ -7,6 +7,11 @@ export interface BackendHealthSnapshot {
   status: 'ok' | 'degraded';
   environment: 'development' | 'preview' | 'production';
   mode: RuntimeMode;
+  subsystemModes?: {
+    gemini: RuntimeMode;
+    elevenlabs: RuntimeMode;
+    payments: RuntimeMode;
+  };
   timestamp: string;
   integrations: {
     gemini: {
@@ -16,7 +21,13 @@ export interface BackendHealthSnapshot {
       mode: string;
       model?: string;
     };
-    elevenlabs: { configured: boolean; enabled: boolean; provider: string; mode: string };
+    elevenlabs: {
+      configured: boolean;
+      enabled: boolean;
+      provider: string;
+      mode: string;
+      model?: string;
+    };
     x402Solana: { configured: boolean; enabled: boolean; provider: string; mode: string };
   };
 }
@@ -26,8 +37,10 @@ export interface BackendPublicConfigSnapshot {
   mode: RuntimeMode;
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
+  liveElevenLabsAvailable?: boolean;
   geminiModel: string;
   geminiApiVersion?: string;
+  elevenLabsModel?: string;
   payment: {
     amountUsdc: number;
     amountAtomicUnits: string;

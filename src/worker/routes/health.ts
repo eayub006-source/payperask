@@ -1,4 +1,5 @@
 import { enforceRateLimit } from '../middleware/rateLimit';
+import { verifyAvailableElevenLabsVoices } from '../providers/elevenLabsProvider';
 import {
   type GenAIModelsLister,
   verifyAvailableGeminiModels,
@@ -12,17 +13,23 @@ export async function handleHealthGet(
   env: WorkerEnv,
   ctx: RequestContext,
   rateHeaders: Record<string, string>,
-  options?: { modelsListerOverride?: GenAIModelsLister }
+  options?: {
+    modelsListerOverride?: GenAIModelsLister;
+    elevenLabsFetchOverride?: typeof fetch;
+  }
 ): Promise<Response> {
   const runtime = resolveWorkerRuntimeConfig(env, ctx.url);
-  const verifyParam = ctx.url.searchParams.get('verifyModels')?.trim().toLowerCase();
-  const shouldVerifyModels = verifyParam === '1' || verifyParam === 'true';
+  const verifyModelsParam = ctx.url.searchParams.get('verifyModels')?.trim().toLowerCase();
+  const shouldVerifyModels = verifyModelsParam === '1' || verifyModelsParam === 'true';
+
+  const verifyVoicesParam = ctx.url.searchParams.get('verifyVoices')?.trim().toLowerCase();
+  const shouldVerifyVoices = verifyVoicesParam === '1' || verifyVoicesParam === 'true';
 
   let mergedHeaders = { ...rateHeaders };
   let geminiIntegration = runtime.integrations.gemini;
+  let elevenLabsIntegration = runtime.integrations.elevenlabs;
 
   if (shouldVerifyModels) {
-    // Tighter rate limit on upstream models.list verification probe
     const liveRate = enforceRateLimit(ctx.clientIp, 'gemini_live', ctx.startedAtMs);
     mergedHeaders = {
       ...mergedHeaders,
@@ -42,17 +49,42 @@ export async function handleHealthGet(
     };
   }
 
+  if (shouldVerifyVoices) {
+    const liveTtsRate = enforceRateLimit(ctx.clientIp, 'elevenlabs_live', ctx.startedAtMs);
+    mergedHeaders = {
+      ...mergedHeaders,
+      ...liveTtsRate.headers,
+    };
+
+    const voiceVerification = await verifyAvailableElevenLabsVoices({
+      apiKey: env.ELEVENLABS_API_KEY,
+      configuredModel: runtime.elevenLabsModel,
+      fetchOverride: options?.elevenLabsFetchOverride,
+    });
+
+    elevenLabsIntegration = {
+      ...elevenLabsIntegration,
+      voiceVerification,
+    };
+  }
+
   const payload: HealthApiResponse = {
     application: APPLICATION_NAME,
     version: APPLICATION_VERSION,
     status: 'ok',
     environment: runtime.environment,
     mode: runtime.mode,
+    subsystemModes: {
+      gemini: runtime.liveGeminiAvailable ? 'LIVE' : 'DEMO',
+      elevenlabs: runtime.liveElevenLabsAvailable ? 'LIVE' : 'DEMO',
+      payments: 'DEMO',
+    },
     timestamp: new Date().toISOString(),
     requestId: ctx.requestId,
     integrations: {
       ...runtime.integrations,
       gemini: geminiIntegration,
+      elevenlabs: elevenLabsIntegration,
     },
   };
 

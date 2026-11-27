@@ -5,7 +5,11 @@ import { AnswerPanel } from '../components/chat/AnswerPanel';
 import { QuestionComposer } from '../components/chat/QuestionComposer';
 import { PaymentStatusCard } from '../components/payment/PaymentStatusCard';
 import { useApp } from '../hooks/useAppContext';
-import { selectAIAnswerService, services } from '../services';
+import {
+  selectAIAnswerService,
+  selectVoiceSynthesisService,
+  services,
+} from '../services';
 import {
   AIAnswerResult,
   PaymentAuthorizationResult,
@@ -213,12 +217,20 @@ export const Workspace: React.FC = () => {
       setAnswer(generatedAnswer);
 
       setPhase('synthesizing_voice');
-      const speechText = `${generatedAnswer.summary} ${generatedAnswer.bodyParagraphs.join(' ')}`;
-      const synthesizedVoice = await services.voice.synthesizeSpeech({
-        text: speechText,
-        voiceId: selectedVoiceId,
-        signal: controller.signal,
-      });
+      let synthesizedVoice: SynthesizedVoiceResult;
+      if (generatedAnswer.bundledVoice) {
+        // LIVE backend already converted the Gemini answer to speech (or explicit DEMO fallback if unconfigured)
+        synthesizedVoice = generatedAnswer.bundledVoice;
+      } else {
+        const speechText = `${generatedAnswer.summary} ${generatedAnswer.bodyParagraphs.join(' ')}`;
+        const activeVoiceService = selectVoiceSynthesisService(settings.aiProviderMode);
+        synthesizedVoice = await activeVoiceService.synthesizeSpeech({
+          text: speechText,
+          voiceId: selectedVoiceId,
+          paymentProof: authResult,
+          signal: controller.signal,
+        });
+      }
       setVoiceResult(synthesizedVoice);
 
       // Deduct simulated demo balance only after answer + voice complete cleanly
@@ -238,7 +250,7 @@ export const Workspace: React.FC = () => {
         voiceId: synthesizedVoice.voiceId,
         voiceName: synthesizedVoice.voiceName,
         durationSeconds: synthesizedVoice.durationSeconds,
-        // Payment settlement remains strictly DEMO in Phase 2B
+        // Payment settlement remains strictly DEMO in Phase 2C
         mode: 'DEMO',
       });
 
@@ -278,17 +290,30 @@ export const Workspace: React.FC = () => {
     }
   };
 
-  // Re-synthesize existing answer with currently selected voice profile (0.00 USDC)
+  // Re-synthesize existing answer with currently selected voice profile (0.00 USDC; cached per voice + text)
   const handleRegenerateVoice = async () => {
     if (!answer || regeneratingVoice) return;
     setRegeneratingVoice(true);
+    setErrorMessage(null);
     try {
       const speechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`;
-      const nextVoice = await services.voice.synthesizeSpeech({
+      const shouldUseLiveVoice =
+        settings.aiProviderMode === 'LIVE' && Boolean(authorization?.paymentProofHeader);
+      const activeVoiceService = selectVoiceSynthesisService(
+        shouldUseLiveVoice ? 'LIVE' : 'DEMO'
+      );
+      const nextVoice = await activeVoiceService.synthesizeSpeech({
         text: speechText,
         voiceId: selectedVoiceId,
+        paymentProof: authorization ?? undefined,
       });
       setVoiceResult(nextVoice);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Could not synthesize voice with the selected channel.';
+      setErrorMessage(message);
     } finally {
       setRegeneratingVoice(false);
     }
@@ -326,29 +351,29 @@ export const Workspace: React.FC = () => {
 
           <p className="max-w-sm text-xs leading-relaxed text-ink-secondary">
             {settings.aiProviderMode === 'LIVE'
-              ? 'LIVE Google Gemini AI active via Cloudflare Worker secret. x402 payment & voice remain simulated in DEMO mode.'
+              ? 'LIVE Google Gemini AI & ElevenLabs Neural TTS active via Cloudflare Worker secrets. x402 payment remains simulated in DEMO mode.'
               : 'Simulated x402 V2 settlement, Gemini briefing synthesis, and ElevenLabs voice mastering.'}{' '}
             Press <kbd className="border border-border px-1 font-mono text-[10px]">⌘K</kbd> anytime
             for Quick Ask.
           </p>
         </div>
 
-        {/* Explicit DEMO vs LIVE Gemini AI Engine Selector */}
+        {/* Explicit DEMO vs LIVE Gemini + ElevenLabs Engine Selector */}
         <div className="mt-5 flex flex-col justify-between gap-3 border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center">
           <div className="space-y-0.5">
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-              AI SYNTHESIS ENGINE // EXPLICIT SELECTION
+              AI &amp; VOICE ENGINE // EXPLICIT SELECTION
             </p>
             <p className="text-xs text-ink-secondary">
               {settings.aiProviderMode === 'LIVE'
-                ? 'Genuine server-side Google Gemini responses active. Payment remains simulated (0.00 real USDC charged).'
-                : 'Local deterministic DEMO responses active. Switch to LIVE Gemini to query the real backend model.'}
+                ? 'Genuine server-side Google Gemini + ElevenLabs TTS active. Payment remains simulated (0.00 real USDC charged).'
+                : 'Local deterministic DEMO responses & waveform active. Switch to LIVE AI + Voice to query the real backend.'}
             </p>
           </div>
 
           <div
             role="group"
-            aria-label="Select AI synthesis engine"
+            aria-label="Select AI and voice synthesis engine"
             className="inline-flex shrink-0 border border-border bg-canvas p-0.5 font-mono text-[11px]"
           >
             <button
@@ -361,7 +386,7 @@ export const Workspace: React.FC = () => {
                   : 'text-ink-muted hover:text-ink-primary'
               }`}
             >
-              DEMO AI
+              DEMO Mode
             </button>
             <button
               type="button"
@@ -373,7 +398,7 @@ export const Workspace: React.FC = () => {
                   : 'text-ink-muted hover:text-ink-primary'
               }`}
             >
-              LIVE Gemini
+              LIVE AI + Voice
             </button>
           </div>
         </div>
@@ -427,6 +452,7 @@ export const Workspace: React.FC = () => {
         <PaymentStatusCard
           phase={phase}
           aiMode={settings.aiProviderMode}
+          voiceMode={voiceResult?.mode ?? settings.aiProviderMode}
           question={question.trim()}
           quote={quote}
           authorization={authorization}

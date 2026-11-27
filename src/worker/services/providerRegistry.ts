@@ -37,12 +37,14 @@ export interface BackendProviderRegistry {
  * Explicit backend provider selector.
  * Supports three strictly separated execution profiles:
  * 1. `demo`: Simulated server-side DEMO providers (`DemoServer*Provider`).
- * 2. `gemini_dev_bridge`: Controlled Phase 2B integration bridge — pairs `DemoServerX402PaymentProvider`
+ * 2. `gemini_dev_bridge`: Controlled Phase 2B/2C integration bridge — pairs `DemoServerX402PaymentProvider`
  *    (explicit `DEMO` payment verification, 0.00 real USDC claimed) with the real `GeminiAnswerProvider`
- *    (`GEMINI_API_KEY`) and `DemoServerVoiceProvider`. Requires an explicit opt-in header AND valid
- *    DEMO `X-PAYMENT` authorization so unauthenticated/unverified calls still receive `402`.
+ *    (`GEMINI_API_KEY`) and, when `ELEVENLABS_API_KEY` is configured (or `elevenLabsFetchOverride` is supplied),
+ *    the real `ElevenLabsVoiceProvider` (gracefully using `DemoServerVoiceProvider` labeled `DEMO` if
+ *    `ELEVENLABS_API_KEY` is absent). Requires an explicit opt-in header AND valid DEMO `X-PAYMENT`
+ *    authorization so unauthenticated/unverified calls still receive `402`.
  * 3. `live_strict`: Full production x402 V2 payment + Gemini + ElevenLabs target. Since real x402
- *    facilitator settlement is not yet enabled in Phase 2B, `SolanaX402PaymentProvider` fails closed (`503`).
+ *    facilitator settlement is not yet enabled in Phase 2C, `SolanaX402PaymentProvider` fails closed (`503`).
  */
 export function createBackendProviderRegistry(
   env: WorkerEnv,
@@ -51,6 +53,7 @@ export function createBackendProviderRegistry(
     profile?: ProviderTargetProfile;
     preferLiveTargets?: boolean;
     geminiClientOverride?: GenAIContentGenerator;
+    elevenLabsFetchOverride?: typeof fetch;
   }
 ): BackendProviderRegistry {
   const runtimeConfig = resolveWorkerRuntimeConfig(env, requestUrl);
@@ -75,10 +78,20 @@ export function createBackendProviderRegistry(
         })
       : new DemoServerAIAnswerProvider();
 
-  const voice: VoiceSynthesisService =
-    profile === 'live_strict'
-      ? new ElevenLabsVoiceProvider({ apiKey: env.ELEVENLABS_API_KEY })
-      : new DemoServerVoiceProvider();
+  const shouldUseLiveElevenLabs =
+    profile === 'live_strict' ||
+    (profile === 'gemini_dev_bridge' &&
+      (runtimeConfig.elevenLabsSecretPresent || Boolean(options?.elevenLabsFetchOverride)));
+
+  const voice: VoiceSynthesisService = shouldUseLiveElevenLabs
+    ? new ElevenLabsVoiceProvider({
+        apiKey: env.ELEVENLABS_API_KEY,
+        modelId: runtimeConfig.elevenLabsModel,
+        explicitModelPinned: runtimeConfig.elevenLabsModelExplicitlyPinned,
+        outputFormat: runtimeConfig.elevenLabsOutputFormat,
+        fetchOverride: options?.elevenLabsFetchOverride,
+      })
+    : new DemoServerVoiceProvider();
 
   const payments: PaymentProcessingService =
     profile === 'live_strict'
@@ -161,11 +174,34 @@ export async function executeVerifiedPaidBriefing(params: {
   // Only after both server-side verification AND settlement succeed may AI + Voice run:
   const answer = await registry.ai.generateAnswer(question, { signal });
   const speechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`;
-  const voice = await registry.voice.synthesize(speechText, voiceId, { signal });
+
+  let voice;
+  let voiceWarning: { code: string; message: string } | undefined;
+  try {
+    voice = await registry.voice.synthesize(speechText, voiceId, { signal });
+  } catch (err) {
+    // In `gemini_dev_bridge`, never discard a real Gemini answer if ElevenLabs TTS fails (e.g.
+    // quota exhausted or invalid voice key). Fall back cleanly to honest `DEMO` voice metadata
+    // and attach `voiceWarning` so the UI never falsely claims real ElevenLabs audio.
+    if (registry.profile === 'gemini_dev_bridge') {
+      const demoFallback = new DemoServerVoiceProvider();
+      voice = await demoFallback.synthesize(speechText, voiceId, { signal });
+      voiceWarning = {
+        code: err instanceof HttpError ? err.code : 'ELEVENLABS_UNAVAILABLE',
+        message:
+          err instanceof HttpError
+            ? err.message
+            : 'ElevenLabs voice synthesis unavailable; using simulated preview envelope.',
+      };
+    } else {
+      throw err;
+    }
+  }
 
   return {
     settlement,
     answer,
     voice,
+    ...(voiceWarning ? { voiceWarning } : {}),
   };
 }

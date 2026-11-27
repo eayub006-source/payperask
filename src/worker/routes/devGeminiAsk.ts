@@ -36,7 +36,10 @@ export async function handleDevGeminiAskPost(
   ctx: RequestContext,
   baseRateHeaders: Record<string, string>,
   signal: AbortSignal,
-  options?: { geminiClientOverride?: GenAIContentGenerator }
+  options?: {
+    geminiClientOverride?: GenAIContentGenerator;
+    elevenLabsFetchOverride?: typeof fetch;
+  }
 ): Promise<Response> {
   // Enforce tighter live Gemini rate-limit bucket (10 requests/min per IP)
   const liveRate = enforceRateLimit(ctx.clientIp, 'gemini_live', ctx.startedAtMs);
@@ -64,6 +67,7 @@ export async function handleDevGeminiAskPost(
   const registry = createBackendProviderRegistry(env, ctx.url, {
     profile: 'gemini_dev_bridge',
     geminiClientOverride: options?.geminiClientOverride,
+    elevenLabsFetchOverride: options?.elevenLabsFetchOverride,
   });
 
   // Fail fast with 503 BEFORE accepting simulated settlement if GEMINI_API_KEY is missing,
@@ -89,11 +93,13 @@ export async function handleDevGeminiAskPost(
     {
       requestId: ctx.requestId,
       aiMode: 'LIVE',
+      voiceMode: result.voice.mode,
       paymentMode: 'DEMO',
       paymentSimulated: true,
       settlement: result.settlement,
       answer: result.answer,
       voice: result.voice,
+      ...(result.voiceWarning ? { voiceWarning: result.voiceWarning } : {}),
     },
     {
       status: 200,

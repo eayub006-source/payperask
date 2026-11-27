@@ -8,6 +8,8 @@ import type {
   WorkerEnv,
 } from '../types';
 import {
+  DEFAULT_ELEVENLABS_MODEL,
+  DEFAULT_ELEVENLABS_OUTPUT_FORMAT,
   DEFAULT_GEMINI_API_VERSION,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_QUESTION_PRICE_USDC,
@@ -20,9 +22,13 @@ export interface ResolvedWorkerRuntimeConfig {
   mode: RuntimeExecutionMode;
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
+  liveElevenLabsAvailable: boolean;
   geminiModel: string;
   geminiModelExplicitlyPinned: boolean;
   geminiApiVersion: string;
+  elevenLabsModel: string;
+  elevenLabsModelExplicitlyPinned: boolean;
+  elevenLabsOutputFormat: string;
   questionPriceUsdc: number;
   cluster: SolanaClusterSlug;
   caip2NetworkId: Caip2SolanaNetwork;
@@ -103,6 +109,27 @@ export function resolveGeminiApiVersion(env: WorkerEnv): string {
   return DEFAULT_GEMINI_API_VERSION;
 }
 
+export function hasExplicitElevenLabsModelOverride(env: WorkerEnv): boolean {
+  const raw = env.ELEVENLABS_MODEL?.trim();
+  return Boolean(raw && /^[a-z0-9._-]+$/i.test(raw));
+}
+
+export function resolveElevenLabsModel(env: WorkerEnv): string {
+  const raw = env.ELEVENLABS_MODEL?.trim();
+  if (raw && /^[a-z0-9._-]+$/i.test(raw)) {
+    return raw;
+  }
+  return DEFAULT_ELEVENLABS_MODEL;
+}
+
+export function resolveElevenLabsOutputFormat(env: WorkerEnv): string {
+  const raw = env.ELEVENLABS_OUTPUT_FORMAT?.trim();
+  if (raw && /^mp3_\d+_\d+$/.test(raw)) {
+    return raw;
+  }
+  return DEFAULT_ELEVENLABS_OUTPUT_FORMAT;
+}
+
 /**
  * Computes sanitized, secret-free runtime & integration status from Cloudflare Worker `env`.
  * Never returns or logs raw secret strings.
@@ -118,6 +145,9 @@ export function resolveWorkerRuntimeConfig(
   const geminiModel = resolveGeminiModel(env);
   const geminiModelExplicitlyPinned = hasExplicitGeminiModelOverride(env);
   const geminiApiVersion = resolveGeminiApiVersion(env);
+  const elevenLabsModel = resolveElevenLabsModel(env);
+  const elevenLabsModelExplicitlyPinned = hasExplicitElevenLabsModelOverride(env);
+  const elevenLabsOutputFormat = resolveElevenLabsOutputFormat(env);
 
   const geminiSecretPresent = hasNonEmptySecret(env.GEMINI_API_KEY);
   const elevenLabsSecretPresent = hasNonEmptySecret(env.ELEVENLABS_API_KEY);
@@ -128,10 +158,11 @@ export function resolveWorkerRuntimeConfig(
     env.X402_FACILITATOR_URL && env.X402_FACILITATOR_URL.trim().startsWith('https://')
   );
 
-  // Real Gemini AI is available whenever GEMINI_API_KEY is configured in Worker Secrets.
-  // Real x402 payment settlement & ElevenLabs TTS remain disabled until subsequent phases.
+  // Real Gemini AI and ElevenLabs TTS are available whenever their Worker secrets are configured.
+  // Real x402 payment settlement remains strictly DEMO in Phase 2C (0.00 real USDC charged).
   const liveGeminiAvailable = geminiSecretPresent;
-  const liveModeAvailable = false; // Full end-to-end LIVE payment settlement remains disabled in Phase 2B
+  const liveElevenLabsAvailable = elevenLabsSecretPresent;
+  const liveModeAvailable = false; // Full end-to-end LIVE payment settlement remains disabled in Phase 2C
   const mode: RuntimeExecutionMode = 'DEMO';
 
   return {
@@ -139,9 +170,13 @@ export function resolveWorkerRuntimeConfig(
     mode,
     liveModeAvailable,
     liveGeminiAvailable,
+    liveElevenLabsAvailable,
     geminiModel,
     geminiModelExplicitlyPinned,
     geminiApiVersion,
+    elevenLabsModel,
+    elevenLabsModelExplicitlyPinned,
+    elevenLabsOutputFormat,
     questionPriceUsdc,
     cluster,
     caip2NetworkId,
@@ -160,9 +195,10 @@ export function resolveWorkerRuntimeConfig(
       },
       elevenlabs: {
         configured: elevenLabsSecretPresent,
-        enabled: false,
+        enabled: elevenLabsSecretPresent,
         provider: 'ElevenLabs Text-to-Speech API',
-        mode: elevenLabsSecretPresent ? 'live_unconfigured' : 'demo',
+        mode: elevenLabsSecretPresent ? 'live_ready' : 'demo',
+        model: elevenLabsModel,
       },
       x402Solana: {
         configured: recipientConfigured && facilitatorConfigured,

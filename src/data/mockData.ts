@@ -18,7 +18,7 @@ export const VOICE_PROFILES: VoiceProfile[] = [
     accent: 'Neutral North American',
     tone: 'Measured · 195 Hz',
     cadenceHz: 195,
-    providerLabel: 'ElevenLabs Multilingual v2 (Simulated)',
+    providerLabel: 'ElevenLabs Flash v2.5 · Aria',
   },
   {
     id: 'el_marcus_brief',
@@ -27,7 +27,7 @@ export const VOICE_PROFILES: VoiceProfile[] = [
     accent: 'Transatlantic',
     tone: 'Direct · 142 Hz',
     cadenceHz: 142,
-    providerLabel: 'ElevenLabs Turbo v2.5 (Simulated)',
+    providerLabel: 'ElevenLabs Flash v2.5 · Callum',
   },
   {
     id: 'el_claire_research',
@@ -36,7 +36,7 @@ export const VOICE_PROFILES: VoiceProfile[] = [
     accent: 'British RP',
     tone: 'Composed · 215 Hz',
     cadenceHz: 215,
-    providerLabel: 'ElevenLabs Multilingual v2 (Simulated)',
+    providerLabel: 'ElevenLabs Flash v2.5 · Alice',
   },
   {
     id: 'el_devon_concise',
@@ -45,7 +45,7 @@ export const VOICE_PROFILES: VoiceProfile[] = [
     accent: 'US West Coast',
     tone: 'Focused · 168 Hz',
     cadenceHz: 168,
-    providerLabel: 'ElevenLabs Flash v2.5 (Simulated)',
+    providerLabel: 'ElevenLabs Flash v2.5 · Eric',
   },
 ];
 

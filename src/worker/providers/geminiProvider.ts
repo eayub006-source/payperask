@@ -128,8 +128,10 @@ export function redactSecretsFromText(input: string, knownSecret?: string): stri
   return out
     .replace(/AIza[0-9A-Za-z\-_]{16,}/g, '[REDACTED_GOOGLE_KEY]')
     .replace(/AQ\.[0-9A-Za-z\-_.]{16,}/g, '[REDACTED_GOOGLE_KEY]')
+    .replace(/\bsk_[0-9A-Za-z\-_]{16,}/g, '[REDACTED_ELEVENLABS_KEY]')
     .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
     .replace(/(x-goog-api-key\s*[=:]\s*)[^\s,"'}]+/gi, '$1[REDACTED]')
+    .replace(/(xi-api-key\s*[=:]\s*)[^\s,"'}]+/gi, '$1[REDACTED]')
     .replace(/(key\s*[=:]\s*)[^\s,"'}]+/gi, '$1[REDACTED]')
     .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, '$1[REDACTED]');
 }
@@ -783,7 +785,7 @@ export class GeminiAnswerProvider implements AIAnswerService {
             createdAt: new Date().toISOString(),
             mode: 'LIVE',
             simulatedNotice:
-              'GENUINE GEMINI AI RESPONSE // Generated server-side via Google Gemini API. Payment remains simulated in Phase 2B (0.00 real USDC charged; audio playback remains DEMO).',
+              'GENUINE GEMINI AI RESPONSE // Generated server-side via Google Gemini API. Payment remains simulated in DEMO mode (0.00 real USDC charged).',
           };
         } catch (err) {
           const mapped = mapGeminiErrorToHttpError(err, {

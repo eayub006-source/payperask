@@ -49,6 +49,20 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
               SIMULATED DEMO AI
             </span>
           )}
+          {voiceResult.mode === 'LIVE' && voiceResult.audioUrl ? (
+            <span className="inline-flex items-center gap-1.5 border border-accent/40 bg-accent-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
+              <span className="h-1.5 w-1.5 bg-accent" />
+              LIVE ELEVENLABS
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 border border-border bg-canvas px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-signal-amber">
+              <span className="h-1.5 w-1.5 bg-signal-amber" />
+              DEMO AUDIO
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 border border-border bg-canvas px-2 py-0.5 text-[10px] uppercase tracking-wider text-ink-muted">
+            DEMO PAYMENT
+          </span>
           <span className="text-ink-muted">/</span>
           <span className="text-ink-secondary">{answer.modelLabel}</span>
           <span className="text-ink-muted">· {answer.latencyMs} ms</span>

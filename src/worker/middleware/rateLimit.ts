@@ -50,7 +50,7 @@ export function extractClientIdentifier(request: Request): string {
  */
 export function enforceRateLimit(
   clientIp: string,
-  bucketScope: 'read' | 'write' | 'gemini_live',
+  bucketScope: 'read' | 'write' | 'gemini_live' | 'elevenlabs_live',
   nowMs = Date.now()
 ): RateLimitCheckResult {
   pruneExpiredBuckets(nowMs);
@@ -58,6 +58,8 @@ export function enforceRateLimit(
   const limit =
     bucketScope === 'gemini_live'
       ? SECURITY_LIMITS.RATE_LIMIT_MAX_LIVE_GEMINI_REQUESTS
+      : bucketScope === 'elevenlabs_live'
+      ? SECURITY_LIMITS.RATE_LIMIT_MAX_LIVE_TTS_REQUESTS
       : bucketScope === 'write'
       ? SECURITY_LIMITS.RATE_LIMIT_MAX_WRITE_REQUESTS
       : SECURITY_LIMITS.RATE_LIMIT_MAX_READ_REQUESTS;
