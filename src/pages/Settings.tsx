@@ -224,13 +224,19 @@ export const Settings: React.FC = () => {
               </div>
 
               {backendStatus?.reachable && backendStatus.health && backendStatus.config ? (
-                <div className="mt-3 grid gap-2 border-t border-border-subtle pt-3 font-mono text-[11px] text-ink-secondary sm:grid-cols-3">
+                <div className="mt-3 grid gap-2 border-t border-border-subtle pt-3 font-mono text-[11px] text-ink-secondary sm:grid-cols-2 lg:grid-cols-4">
                   <div>
                     <span className="text-ink-muted">Gemini Secret:</span>{' '}
                     <span className="text-ink-primary">
                       {backendStatus.health.integrations.gemini.configured
                         ? 'Configured'
                         : 'Not Set (Demo)'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted">Gemini Model:</span>{' '}
+                    <span className="text-ink-primary">
+                      {backendStatus.config.geminiModel} ({backendStatus.config.geminiApiVersion ?? 'v1beta'})
                     </span>
                   </div>
                   <div>

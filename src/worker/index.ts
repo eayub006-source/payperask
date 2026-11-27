@@ -66,7 +66,7 @@ async function routeApiRequest(
           if (request.method !== 'GET') {
             throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Use GET for /api/health.');
           }
-          return handleHealthGet(env, ctx, rateHeaders);
+          return await handleHealthGet(env, ctx, rateHeaders);
         }
 
         if (normalizedPath === '/api/config') {

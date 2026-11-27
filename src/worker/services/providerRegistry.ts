@@ -69,6 +69,7 @@ export function createBackendProviderRegistry(
       ? new GeminiAnswerProvider({
           apiKey: env.GEMINI_API_KEY,
           model: runtimeConfig.geminiModel,
+          explicitModelPinned: runtimeConfig.geminiModelExplicitlyPinned,
           apiVersion: runtimeConfig.geminiApiVersion,
           clientOverride: options?.geminiClientOverride,
         })

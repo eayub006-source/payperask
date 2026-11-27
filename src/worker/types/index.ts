@@ -52,12 +52,26 @@ export interface ApiErrorPayload {
   };
 }
 
+export interface GeminiModelCatalogSnapshot {
+  checkedAt: string;
+  apiVersion: string;
+  reachable: boolean;
+  configuredModel: string;
+  configuredModelAvailable: boolean;
+  legacy25FlashAvailable: boolean;
+  totalModelsReturned: number;
+  generateContentModels: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface IntegrationReadiness {
   configured: boolean;
   enabled: boolean;
   provider: string;
   mode: ProviderSelectionMode;
   model?: string;
+  modelVerification?: GeminiModelCatalogSnapshot;
 }
 
 export interface HealthApiResponse {

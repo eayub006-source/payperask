@@ -1,11 +1,16 @@
-import { GoogleGenAI, Type } from '@google/genai/web';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai/web';
 import type {
   AIAnswerService,
   GenerateAnswerOptions,
 } from '../services/interfaces';
-import type { ProviderSelectionMode, ServerAIAnswerOutput } from '../types';
+import type {
+  GeminiModelCatalogSnapshot,
+  ProviderSelectionMode,
+  ServerAIAnswerOutput,
+} from '../types';
 import {
   DEFAULT_GEMINI_API_VERSION,
+  DEFAULT_GEMINI_FALLBACK_MODELS,
   DEFAULT_GEMINI_MODEL,
   SECURITY_LIMITS,
 } from '../utils/constants';
@@ -38,6 +43,17 @@ export interface GenAIContentGenerator {
   }>;
 }
 
+export interface GenAIModelsLister {
+  list(params?: {
+    config?: { pageSize?: number; queryBase?: boolean };
+  }): Promise<
+    AsyncIterable<{
+      name?: string;
+      supportedActions?: string[];
+    }>
+  >;
+}
+
 /**
  * Explicit DEMO AI Answer Provider (server-side counterpart).
  * Clearly marked `mode: 'DEMO'` — never masquerades as live Google Gemini inference.
@@ -68,7 +84,7 @@ export class DemoServerAIAnswerProvider implements AIAnswerService {
         'API keys remain strictly inside Cloudflare Worker secrets.',
         'No real USDC payment or on-chain transaction occurred.',
       ],
-      modelLabel: 'gemini-2.5-flash (DEMO-SERVER)',
+      modelLabel: `${DEFAULT_GEMINI_MODEL} (DEMO-SERVER)`,
       latencyMs: 1,
       createdAt: new Date().toISOString(),
       mode: 'DEMO',
@@ -81,6 +97,7 @@ export class DemoServerAIAnswerProvider implements AIAnswerService {
 export interface GeminiProviderConfig {
   apiKey?: string;
   model?: string;
+  explicitModelPinned?: boolean;
   apiVersion?: string;
   clientOverride?: GenAIContentGenerator;
 }
@@ -99,19 +116,80 @@ interface ExtractedUpstreamDiagnostics {
 }
 
 /**
- * Strips any potential API keys, bearer tokens, query `key=` values, or long opaque tokens
- * before anything is logged to Worker observability or returned in diagnostic metadata.
+ * Strips any potential API keys (`AIza...` legacy or `AQ.` 2026+ Google AI Studio format),
+ * bearer tokens, query `key=` values, or header secrets before anything is logged to
+ * Worker observability or returned in diagnostic metadata.
  */
-function redactSecretsFromText(input: string, knownSecret?: string): string {
+export function redactSecretsFromText(input: string, knownSecret?: string): string {
   let out = input;
   if (knownSecret && knownSecret.length >= 6) {
     out = out.split(knownSecret).join('[REDACTED_KEY]');
   }
   return out
     .replace(/AIza[0-9A-Za-z\-_]{16,}/g, '[REDACTED_GOOGLE_KEY]')
+    .replace(/AQ\.[0-9A-Za-z\-_.]{16,}/g, '[REDACTED_GOOGLE_KEY]')
     .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
+    .replace(/(x-goog-api-key\s*[=:]\s*)[^\s,"'}]+/gi, '$1[REDACTED]')
     .replace(/(key\s*[=:]\s*)[^\s,"'}]+/gi, '$1[REDACTED]')
     .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, '$1[REDACTED]');
+}
+
+/**
+ * Creates a Cloudflare Workers-compatible `fetch` wrapper that strips Node/Undici-only
+ * `dispatcher` properties injected by `@google/genai`.
+ */
+function createWorkerSafeFetch(): typeof fetch {
+  return (input, init) => {
+    if (init && 'dispatcher' in init) {
+      const cleanedInit = { ...(init as Record<string, unknown>) };
+      delete cleanedInit.dispatcher;
+      return fetch(input, cleanedInit as RequestInit);
+    }
+    return fetch(input, init);
+  };
+}
+
+/**
+ * Selects model-appropriate generation parameters per official Google AI Studio migration specs:
+ * - Gemini 3.6+ / 3.5 Flash-Lite / Gemini 4 deprecate sampling parameters (`temperature`, `topP`, `topK`)
+ *   and replace `thinkingBudget` with `thinkingLevel` (`MINIMAL` on `3.5-flash-lite`, `3.1-flash-lite`,
+ *   `3.6-flash`; `LOW` on `3.8-flash` and `gemini-4-*`).
+ * - Legacy Gemini 2.5 Flash models (if ever explicitly pinned on a legacy project) use `thinkingBudget: 0`.
+ */
+export function buildModelSpecificGenerationConfig(targetModel: string): Record<string, unknown> {
+  const normalized = targetModel.trim().toLowerCase().replace(/^models\//, '');
+
+  if (normalized.startsWith('gemini-2.5-flash')) {
+    return {
+      temperature: 0.35,
+      thinkingConfig: {
+        thinkingBudget: 0,
+      },
+    };
+  }
+
+  if (
+    normalized.startsWith('gemini-3.5-flash-lite') ||
+    normalized.startsWith('gemini-3.1-flash-lite') ||
+    normalized.startsWith('gemini-3.6-flash') ||
+    normalized.startsWith('gemini-3-flash')
+  ) {
+    return {
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.MINIMAL,
+      },
+    };
+  }
+
+  if (normalized.startsWith('gemini-3.8-flash') || normalized.startsWith('gemini-4-')) {
+    return {
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.LOW,
+      },
+    };
+  }
+
+  return {};
 }
 
 /**
@@ -393,24 +471,174 @@ function mapGeminiErrorToHttpError(
   );
 }
 
+interface CachedModelsProbe {
+  expiresAtMs: number;
+  snapshot: GeminiModelCatalogSnapshot;
+}
+
+let cachedModelsProbe: CachedModelsProbe | null = null;
+
+export function resetModelsProbeCacheForTests(): void {
+  cachedModelsProbe = null;
+}
+
+/**
+ * Server-side, zero-generation `ai.models.list` verification probe using the official
+ * `@google/genai` SDK. Verifies which Gemini models are currently available to the configured
+ * `GEMINI_API_KEY` on the configured API version (`v1beta`) and which support `generateContent`.
+ *
+ * Security & Quota Design:
+ * - Consumes ZERO LLM generation tokens (`GET /v1beta/models` metadata listing only).
+ * - Caches results per Worker isolate for 60s so health checks cannot spam upstream metadata APIs.
+ * - Never exposes or logs `GEMINI_API_KEY` — returns only public model IDs and boolean flags.
+ */
+export async function verifyAvailableGeminiModels(params: {
+  apiKey?: string;
+  configuredModel: string;
+  apiVersion?: string;
+  modelsListerOverride?: GenAIModelsLister;
+  bypassCache?: boolean;
+}): Promise<GeminiModelCatalogSnapshot> {
+  const apiVersion = params.apiVersion?.trim() || DEFAULT_GEMINI_API_VERSION;
+  const configuredModel = params.configuredModel.trim() || DEFAULT_GEMINI_MODEL;
+  const trimmedKey = params.apiKey?.trim();
+  const validKey = hasNonEmptySecret(trimmedKey) ? trimmedKey : undefined;
+
+  if (!validKey && !params.modelsListerOverride) {
+    return {
+      checkedAt: new Date().toISOString(),
+      apiVersion,
+      reachable: false,
+      configuredModel,
+      configuredModelAvailable: false,
+      legacy25FlashAvailable: false,
+      totalModelsReturned: 0,
+      generateContentModels: [],
+      errorCode: 'GEMINI_NOT_CONFIGURED',
+      errorMessage: 'GEMINI_API_KEY is not configured on this Worker environment.',
+    };
+  }
+
+  const nowMs = Date.now();
+  if (
+    !params.bypassCache &&
+    !params.modelsListerOverride &&
+    cachedModelsProbe &&
+    cachedModelsProbe.expiresAtMs > nowMs &&
+    cachedModelsProbe.snapshot.configuredModel === configuredModel &&
+    cachedModelsProbe.snapshot.apiVersion === apiVersion
+  ) {
+    return cachedModelsProbe.snapshot;
+  }
+
+  const timeoutController = new AbortController();
+  const timerId = setTimeout(
+    () => timeoutController.abort(),
+    SECURITY_LIMITS.GEMINI_MODELS_PROBE_TIMEOUT_MS
+  );
+
+  try {
+    const workerSafeFetch = createWorkerSafeFetch();
+    const lister: GenAIModelsLister =
+      params.modelsListerOverride ??
+      new GoogleGenAI({
+        apiKey: validKey,
+        apiVersion,
+        httpOptions: {
+          apiVersion,
+          fetch: (input, init) =>
+            workerSafeFetch(input, {
+              ...(init ?? {}),
+              signal: init?.signal ?? timeoutController.signal,
+            }),
+        },
+      }).models;
+
+    const pager = await lister.list({
+      config: { pageSize: 100, queryBase: true },
+    });
+
+    const allModelIds: string[] = [];
+    const generateContentModels: string[] = [];
+
+    for await (const item of pager) {
+      const rawName = typeof item?.name === 'string' ? item.name.trim() : '';
+      if (!rawName) continue;
+      const modelId = rawName.replace(/^models\//, '');
+      allModelIds.push(modelId);
+
+      const actions = Array.isArray(item.supportedActions) ? item.supportedActions : [];
+      if (actions.includes('generateContent')) {
+        generateContentModels.push(modelId);
+      }
+      if (allModelIds.length >= 200) {
+        break;
+      }
+    }
+
+    const normalizedConfigured = configuredModel.replace(/^models\//, '');
+    const snapshot: GeminiModelCatalogSnapshot = {
+      checkedAt: new Date().toISOString(),
+      apiVersion,
+      reachable: true,
+      configuredModel: normalizedConfigured,
+      configuredModelAvailable: generateContentModels.includes(normalizedConfigured),
+      legacy25FlashAvailable: generateContentModels.includes('gemini-2.5-flash'),
+      totalModelsReturned: allModelIds.length,
+      generateContentModels,
+    };
+
+    if (!params.modelsListerOverride) {
+      cachedModelsProbe = {
+        expiresAtMs: Date.now() + SECURITY_LIMITS.GEMINI_MODELS_CACHE_TTL_MS,
+        snapshot,
+      };
+    }
+
+    return snapshot;
+  } catch (err) {
+    const mapped = mapGeminiErrorToHttpError(err, {
+      model: configuredModel,
+      apiVersion,
+      knownApiKey: validKey,
+    });
+    return {
+      checkedAt: new Date().toISOString(),
+      apiVersion,
+      reachable: false,
+      configuredModel,
+      configuredModelAvailable: false,
+      legacy25FlashAvailable: false,
+      totalModelsReturned: 0,
+      generateContentModels: [],
+      errorCode: mapped.code,
+      errorMessage: mapped.message,
+    };
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
 /**
  * Real Server-Side Google Gemini Provider (`@google/genai` official SDK).
  *
- * Root-Cause Fixes Applied for Cloudflare Workers + `@google/genai@^3`:
- * 1. `@google/genai` v3.0.0 changed `GOOGLE_AI_API_DEFAULT_VERSION` from `'v1beta'` to `'v1'`.
- *    On the Gemini Developer API (`generativelanguage.googleapis.com`), `systemInstruction`,
- *    `responseMimeType: 'application/json'`, and `responseSchema` require `'v1beta'` (sending them
- *    to `/v1/` fails with HTTP 400 `Unknown name "systemInstruction" / "responseMimeType"`).
- *    We explicitly configure `apiVersion: 'v1beta'`.
- * 2. Explicitly bind `(url, init) => fetch(url, init)` without Node-only `dispatcher` options
- *    for clean Cloudflare Workers runtime execution.
- * 3. Configure `thinkingConfig: { thinkingBudget: 0 }` and `maxOutputTokens: 1536` on `gemini-2.5-flash`
- *    so internal thinking tokens cannot starve or truncate the structured JSON response.
+ * Verified Configuration for Cloudflare Workers + `@google/genai@^3` (Nov 2026):
+ * 1. Explicit `apiVersion: 'v1beta'` so `systemInstruction`, `responseMimeType: 'application/json'`,
+ *    and `responseSchema` execute against `generativelanguage.googleapis.com/v1beta`.
+ * 2. Primary verified model `gemini-3.5-flash-lite` — Google's official GA replacement for
+ *    deprecated `gemini-2.5-flash` (which returns HTTP 404 on `v1beta` for post-2025 AI Studio keys).
+ * 3. Uses `thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL }` and omits deprecated sampling
+ *    parameters (`temperature`, `topP`, `topK`) on Gemini 3.5+ models per Google AI Studio migration specs.
+ * 4. If `GEMINI_MODEL` is not explicitly pinned via environment variable and the primary default SKU
+ *    returns HTTP 404 on a specific project, transparently tries verified GA fallbacks
+ *    (`gemini-3.1-flash-lite`, `gemini-3.6-flash`). Explicit `GEMINI_MODEL` overrides fail fast with
+ *    `GEMINI_MODEL_NOT_FOUND` so invalid model handling remains deterministic.
  */
 export class GeminiAnswerProvider implements AIAnswerService {
   public readonly providerId = 'google-gemini';
   public readonly selectionMode: ProviderSelectionMode;
   public readonly targetModel: string;
+  public readonly explicitModelPinned: boolean;
   public readonly apiVersion: string;
   private readonly apiKey: string | undefined;
   private readonly clientOverride?: GenAIContentGenerator;
@@ -418,8 +646,11 @@ export class GeminiAnswerProvider implements AIAnswerService {
   constructor(config: GeminiProviderConfig) {
     const trimmedKey = config.apiKey?.trim();
     const validKey = hasNonEmptySecret(trimmedKey) ? trimmedKey : undefined;
+    const explicitModel = config.model?.trim();
     this.apiKey = validKey;
-    this.targetModel = config.model?.trim() || DEFAULT_GEMINI_MODEL;
+    this.targetModel = explicitModel || DEFAULT_GEMINI_MODEL;
+    this.explicitModelPinned =
+      config.explicitModelPinned ?? Boolean(explicitModel && explicitModel !== DEFAULT_GEMINI_MODEL);
     this.apiVersion = config.apiVersion?.trim() || DEFAULT_GEMINI_API_VERSION;
     this.clientOverride = config.clientOverride;
     this.selectionMode = validKey || config.clientOverride ? 'live_ready' : 'live_unconfigured';
@@ -474,14 +705,7 @@ export class GeminiAnswerProvider implements AIAnswerService {
     );
 
     try {
-      const workerSafeFetch: typeof fetch = (input, init) => {
-        if (init && 'dispatcher' in init) {
-          const cleanedInit = { ...(init as Record<string, unknown>) };
-          delete cleanedInit.dispatcher;
-          return fetch(input, cleanedInit as RequestInit);
-        }
-        return fetch(input, init);
-      };
+      const workerSafeFetch = createWorkerSafeFetch();
 
       const generator: GenAIContentGenerator =
         this.clientOverride ??
@@ -494,72 +718,97 @@ export class GeminiAnswerProvider implements AIAnswerService {
           },
         }).models;
 
-      const supportsThinkingDisable = this.targetModel.startsWith('gemini-2.5-flash');
+      const candidateModels = this.explicitModelPinned
+        ? [this.targetModel]
+        : Array.from(new Set([this.targetModel, ...DEFAULT_GEMINI_FALLBACK_MODELS]));
 
-      const response = await generator.generateContent({
-        model: this.targetModel,
-        contents: sanitizedQuestion,
-        config: {
-          systemInstruction: BRIEFING_SYSTEM_INSTRUCTION,
-          temperature: 0.35,
-          maxOutputTokens: SECURITY_LIMITS.MAX_OUTPUT_TOKENS,
-          ...(supportsThinkingDisable
-            ? { thinkingConfig: { thinkingBudget: SECURITY_LIMITS.GEMINI_THINKING_BUDGET } }
-            : {}),
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: {
-                type: Type.STRING,
-                description:
-                  'Direct 1-2 sentence executive thesis answering the user question.',
+      let activeModel = candidateModels[0];
+      let lastNotFoundError: HttpError | null = null;
+
+      for (let idx = 0; idx < candidateModels.length; idx += 1) {
+        activeModel = candidateModels[idx];
+        const modelSpecificConfig = buildModelSpecificGenerationConfig(activeModel);
+
+        try {
+          const response = await generator.generateContent({
+            model: activeModel,
+            contents: sanitizedQuestion,
+            config: {
+              systemInstruction: BRIEFING_SYSTEM_INSTRUCTION,
+              maxOutputTokens: SECURITY_LIMITS.MAX_OUTPUT_TOKENS,
+              ...modelSpecificConfig,
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  summary: {
+                    type: Type.STRING,
+                    description:
+                      'Direct 1-2 sentence executive thesis answering the user question.',
+                  },
+                  bodyParagraphs: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                    description:
+                      '2 to 4 substantive analytical paragraphs suitable for reading and spoken briefing.',
+                  },
+                  keyTakeaways: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                    description: '3 concise bullet takeaways.',
+                  },
+                },
+                required: ['summary', 'bodyParagraphs', 'keyTakeaways'],
               },
-              bodyParagraphs: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description:
-                  '2 to 4 substantive analytical paragraphs suitable for reading and spoken briefing.',
-              },
-              keyTakeaways: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: '3 concise bullet takeaways.',
-              },
+              abortSignal: timeoutController.signal,
             },
-            required: ['summary', 'bodyParagraphs', 'keyTakeaways'],
-          },
-          abortSignal: timeoutController.signal,
-        },
-      });
+          });
 
-      const finishReason = response.candidates?.[0]?.finishReason;
-      const blockReason = response.promptFeedback?.blockReason;
-      const parsed = parseAndValidateBriefingJson(response.text, {
-        finishReason,
-        blockReason,
-      });
-      const latencyMs = Math.max(1, Date.now() - startedAt);
+          const finishReason = response.candidates?.[0]?.finishReason;
+          const blockReason = response.promptFeedback?.blockReason;
+          const parsed = parseAndValidateBriefingJson(response.text, {
+            finishReason,
+            blockReason,
+          });
+          const latencyMs = Math.max(1, Date.now() - startedAt);
 
-      return {
-        answerId: `gem_${createRequestId().slice(0, 16)}`,
-        question: sanitizedQuestion,
-        summary: parsed.summary,
-        bodyParagraphs: parsed.bodyParagraphs,
-        keyTakeaways: parsed.keyTakeaways,
-        modelLabel: `${this.targetModel} (LIVE Gemini)`,
-        latencyMs,
-        createdAt: new Date().toISOString(),
-        mode: 'LIVE',
-        simulatedNotice:
-          'GENUINE GEMINI AI RESPONSE // Generated server-side via Google Gemini API. Payment remains simulated in Phase 2B (0.00 real USDC charged; audio playback remains DEMO).',
-      };
-    } catch (err) {
-      throw mapGeminiErrorToHttpError(err, {
-        model: this.targetModel,
-        apiVersion: this.apiVersion,
-        knownApiKey: this.apiKey,
-      });
+          return {
+            answerId: `gem_${createRequestId().slice(0, 16)}`,
+            question: sanitizedQuestion,
+            summary: parsed.summary,
+            bodyParagraphs: parsed.bodyParagraphs,
+            keyTakeaways: parsed.keyTakeaways,
+            modelLabel: `${activeModel} (LIVE Gemini)`,
+            latencyMs,
+            createdAt: new Date().toISOString(),
+            mode: 'LIVE',
+            simulatedNotice:
+              'GENUINE GEMINI AI RESPONSE // Generated server-side via Google Gemini API. Payment remains simulated in Phase 2B (0.00 real USDC charged; audio playback remains DEMO).',
+          };
+        } catch (err) {
+          const mapped = mapGeminiErrorToHttpError(err, {
+            model: activeModel,
+            apiVersion: this.apiVersion,
+            knownApiKey: this.apiKey,
+          });
+
+          const hasMoreFallbacks = idx < candidateModels.length - 1;
+          if (mapped.code === 'GEMINI_MODEL_NOT_FOUND' && hasMoreFallbacks) {
+            lastNotFoundError = mapped;
+            continue;
+          }
+          throw mapped;
+        }
+      }
+
+      throw (
+        lastNotFoundError ??
+        new HttpError(
+          502,
+          'GEMINI_MODEL_NOT_FOUND',
+          `Google Gemini model "${this.targetModel}" was not found on API version "${this.apiVersion}" (HTTP 404).`
+        )
+      );
     } finally {
       clearTimeout(timerId);
       if (options?.signal) {
