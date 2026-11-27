@@ -1,4 +1,5 @@
 import React from 'react';
+import { useApp } from '../../hooks/useAppContext';
 import { RuntimeMode } from '../../types';
 
 interface ModeBadgeProps {
@@ -6,12 +7,29 @@ interface ModeBadgeProps {
   showDetail?: boolean;
 }
 
-export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode = 'DEMO', showDetail = false }) => {
-  if (mode === 'LIVE') {
+export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }) => {
+  const { settings } = useApp();
+  const effectivePaymentMode = mode ?? settings.runtimeMode;
+  const aiMode = settings.aiProviderMode;
+
+  if (effectivePaymentMode === 'LIVE') {
     return (
       <span className="inline-flex items-center gap-2 border border-accent/40 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-accent">
         <span className="h-1.5 w-1.5 bg-accent" />
         <span>LIVE · DEVNET</span>
+      </span>
+    );
+  }
+
+  if (aiMode === 'LIVE') {
+    return (
+      <span
+        title="LIVE Gemini AI enabled (server-side GEMINI_API_KEY). Payment & audio remain simulated in DEMO mode (0.00 real USDC charged)."
+        className="inline-flex items-center gap-2 border border-accent/50 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-accent"
+      >
+        <span className="h-1.5 w-1.5 bg-accent" />
+        <span>LIVE AI</span>
+        <span className="text-ink-secondary">· DEMO PAY</span>
       </span>
     );
   }

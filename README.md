@@ -4,8 +4,8 @@
 
 PayPerAsk is an AI voice assistant that allows users to pay per question instead of subscribing to monthly AI plans. It combines **Google Gemini** for intelligent responses, **ElevenLabs** for natural voice generation, and **Solana x402** for micropayments.
 
-> **Current Version — Phase 2A Backend Foundation + Redesigned Frontend (`DEMO MODE`)**
-> PayPerAsk runs as an integrated **Cloudflare Worker + React/Vite SPA** deployment. The Worker handles `/api/*` endpoints (`GET /api/health`, `GET /api/config`, `POST /api/ask` payment-gated security boundary) while serving the redesigned static frontend (`./dist`) with SPA fallback. **Real payment settlement, live Google Gemini inference, and live ElevenLabs neural audio remain intentionally disabled in Phase 2A**; all client interactions use explicit `DEMO` simulation providers with zero exposed secrets.
+> **Current Version — Phase 2B Real Google Gemini Integration (`DEMO` Payment + Explicit `DEMO` / `LIVE` Gemini AI)**
+> PayPerAsk runs as an integrated **Cloudflare Worker + React/Vite SPA** deployment. Users can explicitly switch the AI Synthesis Engine between **DEMO AI** (local deterministic simulation) and **LIVE Gemini** (genuine server-side Google Gemini API via `@google/genai` reading the Cloudflare Worker secret `GEMINI_API_KEY`). **Real cryptocurrency payment settlement and live ElevenLabs neural audio remain intentionally disabled in Phase 2B**; payments and audio envelopes remain clearly labeled `DEMO` with `0.00 USDC` real charge.
 
 ---
 
@@ -82,13 +82,13 @@ PayPerAsk pairs **HTTP 402 Payment Required (`x402 V2`)** on **Solana (`SPL USDC
 - **React Router v7** (SPA client-side routing)
 - **Lucide React** (iconography)
 
-### Active Cloudflare Worker Backend Stack (Phase 2A)
+### Active Cloudflare Worker Backend Stack (Phase 2B)
 - **Cloudflare Workers Runtime** (`wrangler.jsonc` with `ASSETS` static binding + `run_worker_first: ["/api/*"]` + `previews: {}`)
-- **Modular TypeScript Worker Architecture** (`src/worker/{routes,services,providers,middleware,types,utils}`)
-- **Security Guardrails:** Request body size & question length validation, sliding-window per-client rate limiting, execution timeouts (`AbortSignal`), secret redaction, and strict x402 V2 server-side payment gate
+- **Official Google Gen AI SDK (`@google/genai`)** (`GeminiAnswerProvider` reading `GEMINI_API_KEY` exclusively from Cloudflare Worker Secrets, structured JSON schema output, bounded input/output token limits, and upstream error mapping)
+- **Controlled Phase 2B Integration Bridge (`POST /api/dev/gemini-ask`)** — Preserves strict `POST /api/ask` x402 payment protection while allowing explicit `DEMO`-authorized requests (`X-PayPerAsk-Dev-AI-Bridge` + simulated `X-PAYMENT` proof) to generate genuine Gemini answers without claiming real USDC settlement
+- **Security Guardrails:** Request body size & question length validation (`8–1000` chars), `900` max output tokens, `10 req/min` per-IP live Gemini rate limit, execution timeouts (`AbortSignal`), and full secret redaction
 
-### Prepared Target Integrations (Phase 2B)
-- **Google Gemini API** (`GeminiAnswerProvider` — server-side LLM answer synthesis via Worker secret `GEMINI_API_KEY`)
+### Prepared Target Integrations (Next Phases)
 - **ElevenLabs Text-to-Speech API** (`ElevenLabsVoiceProvider` — server-side neural voice synthesis via Worker secret `ELEVENLABS_API_KEY`)
 - **Solana x402 V2 Payment Protocol** (`SolanaX402PaymentProvider` — `exact` scheme, Devnet USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`, CAIP-2 `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, Phantom/Solflare/Backpack frontend wallet adapter)
 

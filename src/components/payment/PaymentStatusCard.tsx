@@ -12,12 +12,14 @@ import {
   PaymentAuthorizationResult,
   PaymentPhase,
   PaymentQuote,
+  RuntimeMode,
   WalletState,
 } from '../../types';
 import { formatNetworkLabel, formatUsdc, truncateAddress } from '../../utils/format';
 
 interface PaymentStatusCardProps {
   phase: PaymentPhase;
+  aiMode?: RuntimeMode;
   question: string;
   quote: PaymentQuote | null;
   authorization: PaymentAuthorizationResult | null;
@@ -32,6 +34,7 @@ interface PaymentStatusCardProps {
 
 export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
   phase,
+  aiMode = 'DEMO',
   question,
   quote,
   authorization,
@@ -79,12 +82,16 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               : phase === 'settling_x402'
               ? 'Verifying x402 Header Payload'
               : phase === 'generating_answer'
-              ? 'Synthesizing Briefing (Gemini Demo)'
+              ? aiMode === 'LIVE'
+                ? 'Synthesizing Briefing (Google Gemini LIVE)'
+                : 'Synthesizing Briefing (Gemini Demo)'
               : phase === 'synthesizing_voice'
               ? 'Rendering Audio Envelope (ElevenLabs Demo)'
               : phase === 'completed'
-              ? 'Settled · Demo Receipt Issued'
-              : 'Settlement Interrupted'}
+              ? aiMode === 'LIVE'
+                ? 'Live Gemini Answer Ready · Demo Payment Receipt'
+                : 'Settled · Demo Receipt Issued'
+              : 'Execution Interrupted'}
           </span>
         </div>
 
@@ -189,7 +196,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               {
                 key: 'ai',
                 step: '02',
-                label: 'Gemini Briefing',
+                label: aiMode === 'LIVE' ? 'Gemini LIVE API' : 'Gemini Briefing (Demo)',
                 done: phase === 'synthesizing_voice',
                 active: phase === 'generating_answer',
               },
@@ -226,7 +233,9 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
             ))}
           </div>
           <p className="font-mono text-[11px] text-ink-muted">
-            DEMO PIPELINE // Simulated local execution—no on-chain funds or external API keys used.
+            {aiMode === 'LIVE'
+              ? 'HYBRID PIPELINE // Real server-side Google Gemini API active. Payment & voice remain simulated in DEMO mode (0.00 real USDC charged).'
+              : 'DEMO PIPELINE // Simulated local execution—no on-chain funds or external API keys used.'}
           </p>
         </div>
       )}
@@ -236,13 +245,14 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 font-mono text-xs">
           <div className="flex items-center gap-2 text-ink-secondary">
             <Check className="h-4 w-4 text-accent" />
-            <span>SETTLED (DEMO):</span>
+            <span>PAYMENT (SIMULATED DEMO):</span>
             <strong className="text-accent">{formatUsdc(authorization.amountUsdc)}</strong>
+            <span className="text-[11px] text-ink-muted">(0.00 real USDC charged)</span>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-ink-muted">
             <span>REF: {truncateAddress(authorization.transactionId, 10, 5)}</span>
             <span className="border border-border px-1.5 py-0.5 text-[10px] text-signal-amber">
-              PLACEHOLDER
+              DEMO PLACEHOLDER
             </span>
           </div>
         </div>

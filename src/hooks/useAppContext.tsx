@@ -4,6 +4,7 @@ import { services } from '../services';
 import {
   AppSettings,
   PlaybackSettings,
+  RuntimeMode,
   SolanaNetwork,
   TransactionRecord,
   WalletProviderName,
@@ -16,6 +17,7 @@ const HISTORY_STORAGE_KEY = 'payperask.demo_history.v1';
 
 const DEFAULT_SETTINGS: AppSettings = {
   runtimeMode: appConfig.runtimeMode,
+  aiProviderMode: 'DEMO',
   network: appConfig.defaultNetwork === 'solana-mainnet-beta' ? 'solana-devnet' : appConfig.defaultNetwork,
   defaultVoiceId: VOICE_PROFILES[0].id,
   preferredWallet: 'Phantom',
@@ -35,8 +37,9 @@ function loadInitialSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      // Enforce DEMO mode until backend LIVE integration is configured
+      // Payment runtimeMode remains strictly DEMO until real x402 settlement is enabled
       runtimeMode: 'DEMO',
+      aiProviderMode: parsed.aiProviderMode === 'LIVE' ? 'LIVE' : 'DEMO',
       playback: {
         ...DEFAULT_SETTINGS.playback,
         ...(parsed.playback ?? {}),
@@ -66,6 +69,7 @@ interface AppContextValue {
   disconnectWallet: () => Promise<void>;
   deductDemoBalance: (amount: number) => void;
   resetDemoBalance: () => void;
+  updateAiProviderMode: (aiProviderMode: RuntimeMode) => void;
   updateNetwork: (network: SolanaNetwork) => void;
   updateDefaultVoice: (voiceId: string) => void;
   updatePreferredWallet: (provider: WalletProviderName) => void;
@@ -142,6 +146,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, []);
 
+  const updateAiProviderMode = useCallback((aiProviderMode: RuntimeMode) => {
+    setSettings((prev) => ({ ...prev, aiProviderMode }));
+  }, []);
+
   const updateNetwork = useCallback((network: SolanaNetwork) => {
     setSettings((prev) => ({ ...prev, network }));
     setWallet((prev) => ({ ...prev, network }));
@@ -186,6 +194,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       disconnectWallet,
       deductDemoBalance,
       resetDemoBalance,
+      updateAiProviderMode,
       updateNetwork,
       updateDefaultVoice,
       updatePreferredWallet,
@@ -202,6 +211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       disconnectWallet,
       deductDemoBalance,
       resetDemoBalance,
+      updateAiProviderMode,
       updateNetwork,
       updateDefaultVoice,
       updatePreferredWallet,

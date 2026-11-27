@@ -37,8 +37,18 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
     <article className="border border-border bg-canvas-elevated animate-reveal-up">
       {/* Top Briefing Metadata & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3.5 sm:px-6">
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-          <span className="text-accent uppercase tracking-wider">SYNTHESIS BRIEFING</span>
+        <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px]">
+          {answer.mode === 'LIVE' ? (
+            <span className="inline-flex items-center gap-1.5 border border-accent/50 bg-accent-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
+              <span className="h-1.5 w-1.5 bg-accent" />
+              LIVE GEMINI AI
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 border border-border bg-canvas px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-signal-amber">
+              <span className="h-1.5 w-1.5 bg-signal-amber" />
+              SIMULATED DEMO AI
+            </span>
+          )}
           <span className="text-ink-muted">/</span>
           <span className="text-ink-secondary">{answer.modelLabel}</span>
           <span className="text-ink-muted">· {answer.latencyMs} ms</span>
@@ -121,8 +131,12 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
           </div>
         )}
 
-        {/* Simulation provenance footnote */}
-        <div className="border-t border-border-subtle pt-3 font-mono text-[11px] text-ink-muted">
+        {/* Provenance & payment separation footnote */}
+        <div
+          className={`border-t border-border-subtle pt-3 font-mono text-[11px] ${
+            answer.mode === 'LIVE' ? 'text-ink-secondary' : 'text-ink-muted'
+          }`}
+        >
           {answer.simulatedNotice}
         </div>
       </div>

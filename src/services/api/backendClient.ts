@@ -19,6 +19,8 @@ export interface BackendPublicConfigSnapshot {
   application: string;
   mode: RuntimeMode;
   liveModeAvailable: boolean;
+  liveGeminiAvailable: boolean;
+  geminiModel: string;
   payment: {
     amountUsdc: number;
     amountAtomicUnits: string;
@@ -36,6 +38,7 @@ export interface BackendPublicConfigSnapshot {
     demoSimulation: boolean;
     livePaymentsEnabled: boolean;
     liveGeminiEnabled: boolean;
+    liveGeminiDevBridgeEnabled: boolean;
     liveElevenLabsEnabled: boolean;
     voiceRegenerationFree: boolean;
     mainnetEnabled: boolean;

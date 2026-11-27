@@ -27,6 +27,7 @@ export const Settings: React.FC = () => {
     connectWallet,
     disconnectWallet,
     resetDemoBalance,
+    updateAiProviderMode,
     updateNetwork,
     updateDefaultVoice,
     updatePreferredWallet,
@@ -112,49 +113,82 @@ export const Settings: React.FC = () => {
           {/* 01. Execution Environment */}
           <section id="environment" className="border border-border bg-canvas-elevated p-5 sm:p-6">
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
-              01 // EXECUTION ENVIRONMENT
+              01 // EXECUTION ENVIRONMENT & AI ENGINE
             </p>
             <h2 className="mt-1 font-display text-lg font-semibold text-ink-primary">
-              DEMO vs. LIVE Mode
+              DEMO vs. LIVE Gemini AI Selection
             </h2>
             <p className="mt-1 text-xs text-ink-secondary">
-              Explicit separation between local simulation providers and future backend-verified
-              settlement.
+              Explicitly choose between deterministic local simulation and genuine server-side
+              Google Gemini answers. Real cryptocurrency payment processing remains disabled in
+              Phase 2B.
             </p>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <div className="border border-accent bg-canvas p-4">
+              <button
+                type="button"
+                onClick={() => {
+                  updateAiProviderMode('DEMO');
+                  notifySaved('AI synthesis engine set to DEMO');
+                }}
+                className={`border p-4 text-left transition-colors ${
+                  settings.aiProviderMode === 'DEMO'
+                    ? 'border-accent bg-accent-muted'
+                    : 'border-border bg-canvas hover:border-border-strong'
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-ink-primary">
                     <span className="h-2 w-2 bg-signal-amber" />
-                    DEMO MODE
+                    DEMO AI ENGINE
                   </span>
-                  <span className="border border-accent/40 bg-accent-muted px-2 py-0.5 font-mono text-[10px] text-accent">
-                    ACTIVE
+                  <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-ink-secondary">
+                    {settings.aiProviderMode === 'DEMO' ? 'ACTIVE' : 'SELECT'}
                   </span>
                 </div>
                 <p className="mt-2.5 text-xs leading-relaxed text-ink-secondary">
                   Uses deterministic local mock providers for x402 quotes, Gemini synthesis, and
-                  ElevenLabs waveforms. Zero API keys exposed and zero real funds transferred.
+                  ElevenLabs waveforms. Zero external API calls and zero real funds transferred.
                 </p>
-              </div>
+              </button>
 
-              <div className="border border-border-subtle bg-canvas p-4 opacity-70">
+              <button
+                type="button"
+                onClick={() => {
+                  updateAiProviderMode('LIVE');
+                  notifySaved('AI synthesis engine set to LIVE Google Gemini');
+                }}
+                className={`border p-4 text-left transition-colors ${
+                  settings.aiProviderMode === 'LIVE'
+                    ? 'border-accent bg-accent-muted'
+                    : 'border-border bg-canvas hover:border-border-strong'
+                }`}
+              >
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-ink-secondary">
-                    <Lock className="h-3.5 w-3.5" />
-                    LIVE MODE
+                  <span className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-ink-primary">
+                    <span className="h-2 w-2 bg-accent" />
+                    LIVE GEMINI AI
                   </span>
-                  <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-                    PHASE 2B LOCKED
+                  <span className="border border-accent/40 bg-canvas px-2 py-0.5 font-mono text-[10px] text-accent">
+                    {settings.aiProviderMode === 'LIVE' ? 'ACTIVE' : 'SELECT'}
                   </span>
                 </div>
-                <p className="mt-2.5 text-xs leading-relaxed text-ink-muted">
-                  Activates once Cloudflare Worker secrets for the x402 V2 facilitator, Google
-                  Gemini API, and ElevenLabs TTS stream are enabled under{' '}
-                  <code className="font-mono">/api</code>.
+                <p className="mt-2.5 text-xs leading-relaxed text-ink-secondary">
+                  Calls the real server-side Google Gemini SDK using Cloudflare Worker secret{' '}
+                  <code className="font-mono">GEMINI_API_KEY</code>. Payment &amp; audio remain
+                  simulated (<code className="font-mono">0.00 USDC</code> real charge).
                 </p>
-              </div>
+              </button>
+            </div>
+
+            <div className="mt-3 flex items-center justify-between border border-border-subtle bg-canvas px-4 py-2.5 opacity-80">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-ink-secondary">
+                <Lock className="h-3.5 w-3.5 text-ink-muted" />
+                Real On-Chain x402 USDC Settlement &amp; Live Wallet Signing
+              </span>
+              <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                DISABLED IN PHASE 2B
+              </span>
             </div>
 
             {/* Cloudflare Worker API Telemetry (graceful fallback if running Vite-only) */}

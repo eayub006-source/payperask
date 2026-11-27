@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict';
+import { ApiError } from '@google/genai/web';
 import workerEntry from '../src/worker/index';
-import type { WorkerEnv } from '../src/worker/types';
 import { resetRateLimiterForTests } from '../src/worker/middleware/rateLimit';
+import {
+  GeminiAnswerProvider,
+  type GenAIContentGenerator,
+} from '../src/worker/providers/geminiProvider';
+import {
+  DEV_AI_BRIDGE_EXPECTED_VALUE,
+  DEV_AI_BRIDGE_HEADER,
+  handleDevGeminiAskPost,
+} from '../src/worker/routes/devGeminiAsk';
 import {
   createBackendProviderRegistry,
   executeVerifiedPaidBriefing,
 } from '../src/worker/services/providerRegistry';
-import { PaymentRequiredError, UnconfiguredProviderError } from '../src/worker/utils/errors';
+import type { RequestContext, WorkerEnv } from '../src/worker/types';
+import {
+  HttpError,
+  PaymentRequiredError,
+  UnconfiguredProviderError,
+} from '../src/worker/utils/errors';
 
 async function runTests(): Promise<void> {
   resetRateLimiterForTests();
@@ -33,9 +47,10 @@ async function runTests(): Promise<void> {
   assert.equal(healthText.includes('fac_secret_token'), false, 'X402_FACILITATOR_API_KEY leaked');
   const healthJson = JSON.parse(healthText);
   assert.equal(healthJson.integrations.gemini.configured, true);
-  assert.equal(healthJson.integrations.gemini.enabled, false);
-  assert.equal(healthJson.integrations.elevenlabs.configured, true);
-  assert.equal(healthJson.integrations.x402Solana.configured, true);
+  assert.equal(healthJson.integrations.gemini.enabled, true);
+  assert.equal(healthJson.integrations.gemini.mode, 'live_ready');
+  assert.equal(healthJson.integrations.elevenlabs.enabled, false);
+  assert.equal(healthJson.integrations.x402Solana.enabled, false);
 
   const configRes = await workerEntry.fetch(
     new Request('https://payperask.workers.dev/api/config'),
@@ -46,18 +61,22 @@ async function runTests(): Promise<void> {
   assert.equal(configText.includes('AIzaSySecretKeyNeverExpose'), false);
   assert.equal(configText.includes('sk_elevenlabs_secret'), false);
   assert.equal(configText.includes('8xDemoVaultRecipientTokenAccount'), false);
+  const configJson = JSON.parse(configText);
+  assert.equal(configJson.liveGeminiAvailable, true);
+  assert.equal(configJson.features.livePaymentsEnabled, false);
 
-  // 2. Provider selection & payment gate invariants
+  // 2. Existing DEMO mode & primary /api/ask payment protection preserved
   const demoRegistry = createBackendProviderRegistry(
     {},
     new URL('https://payperask.workers.dev/api/ask'),
-    { preferLiveTargets: false }
+    { profile: 'demo' }
   );
   assert.equal(demoRegistry.ai.selectionMode, 'demo');
-  assert.equal(demoRegistry.voice.selectionMode, 'demo');
-  assert.equal(demoRegistry.payments.selectionMode, 'demo');
+  const demoAnswer = await demoRegistry.ai.generateAnswer(
+    'How does HTTP 402 work with Solana x402 V2?'
+  );
+  assert.equal(demoAnswer.mode, 'DEMO');
 
-  // Unpaid call must throw PaymentRequiredError BEFORE AI generation
   await assert.rejects(
     () =>
       executeVerifiedPaidBriefing({
@@ -70,20 +89,16 @@ async function runTests(): Promise<void> {
     (err: unknown) => err instanceof PaymentRequiredError && err.status === 402
   );
 
-  // Live target registry must fail closed (UnconfiguredProviderError) and never fake live output
-  const liveRegistry = createBackendProviderRegistry(
+  // Primary /api/ask still fails closed on live payment path (no real payment enabled yet)
+  const liveStrictRegistry = createBackendProviderRegistry(
     secretEnv,
     new URL('https://payperask.workers.dev/api/ask'),
-    { preferLiveTargets: true }
+    { profile: 'live_strict' }
   );
-  assert.equal(liveRegistry.ai.selectionMode, 'live_unconfigured');
-  assert.equal(liveRegistry.voice.selectionMode, 'live_unconfigured');
-  assert.equal(liveRegistry.payments.selectionMode, 'live_unconfigured');
-
   await assert.rejects(
     () =>
       executeVerifiedPaidBriefing({
-        registry: liveRegistry,
+        registry: liveStrictRegistry,
         question: 'Explain Solana x402 V2 exact scheme replay protection.',
         voiceId: 'el_aria_studio',
         resourcePath: '/api/ask',
@@ -92,7 +107,217 @@ async function runTests(): Promise<void> {
     (err: unknown) => err instanceof UnconfiguredProviderError && err.status === 503
   );
 
-  console.log('[PASS] All Worker unit & security invariant assertions succeeded.');
+  // 3. Controlled /api/dev/gemini-ask security checks
+  // 3a. Missing X-PayPerAsk-Dev-AI-Bridge header -> 403
+  const missingBridgeRes = await workerEntry.fetch(
+    new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PAYMENT': 'x402-v2 demo_sig=test123;payer=7xKXtg2C',
+      },
+      body: JSON.stringify({ question: 'How does HTTP 402 work with Solana?' }),
+    }),
+    secretEnv
+  );
+  assert.equal(missingBridgeRes.status, 403);
+
+  // 3b. Missing X-PAYMENT header (even with paid: true body spoof) -> 402
+  const unpaidBridgeRes = await workerEntry.fetch(
+    new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+      },
+      body: JSON.stringify({
+        question: 'How does HTTP 402 work with Solana?',
+        paid: true,
+      }),
+    }),
+    secretEnv
+  );
+  assert.equal(unpaidBridgeRes.status, 402);
+
+  // 3c. Missing GEMINI_API_KEY -> 503 GEMINI_NOT_CONFIGURED
+  const missingKeyRes = await workerEntry.fetch(
+    new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+        'X-PAYMENT': 'x402-v2 demo_sig=test123;payer=7xKXtg2C',
+      },
+      body: JSON.stringify({ question: 'How does HTTP 402 work with Solana?' }),
+    }),
+    {} // empty env -> no GEMINI_API_KEY
+  );
+  assert.equal(missingKeyRes.status, 503);
+  const missingKeyJson = (await missingKeyRes.json()) as {
+    error: { code: string; message: string };
+  };
+  assert.equal(missingKeyJson.error.code, 'GEMINI_NOT_CONFIGURED');
+
+  // 3d. Empty question & invalid request & long question (>1000 chars) rejection
+  for (const badBody of [
+    { question: '' },
+    { question: '   ' },
+    { question: 'short' },
+    { question: 'q'.repeat(1001) },
+    { notAQuestion: 123 },
+  ]) {
+    const badRes = await workerEntry.fetch(
+      new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+          'X-PAYMENT': 'x402-v2 demo_sig=test123;payer=7xKXtg2C',
+        },
+        body: JSON.stringify(badBody),
+      }),
+      secretEnv
+    );
+    assert.equal(badRes.status, 400, `Expected 400 for ${JSON.stringify(badBody)}`);
+  }
+
+  // 4. GeminiAnswerProvider structured parsing, token config, & upstream failure mapping
+  let capturedConfig: Record<string, unknown> | undefined;
+  const validGenerator: GenAIContentGenerator = {
+    async generateContent(params) {
+      capturedConfig = params.config;
+      return {
+        text: JSON.stringify({
+          summary: 'HTTP 402 enables per-request micropayments without persistent accounts.',
+          bodyParagraphs: [
+            'By attaching a cryptographic authorization proof to an HTTP header, clients settle individual queries statelessly.',
+            'Sub-cent Solana transaction costs keep 0.20 USDC unit economics sustainable.',
+          ],
+          keyTakeaways: [
+            'Stateless authorization replaces accounts.',
+            'Sub-cent fees unlock sub-dollar queries.',
+            'Server-side secret isolation protects API credentials.',
+          ],
+        }),
+      };
+    },
+  };
+
+  const ctx: RequestContext = {
+    requestId: 'req_unit_1',
+    clientIp: '198.51.100.10',
+    startedAtMs: Date.now(),
+    url: new URL('https://payperask.workers.dev/api/dev/gemini-ask'),
+  };
+
+  const successBridgeRes = await handleDevGeminiAskPost(
+    new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+        'X-PAYMENT': 'x402-v2 demo_sig=unit123;payer=7xKXtg2C',
+      },
+      body: JSON.stringify({
+        question: 'How does HTTP 402 enable stateless micropayments on Solana?',
+        voiceId: 'el_aria_studio',
+      }),
+    }),
+    secretEnv,
+    ctx,
+    {},
+    new AbortController().signal,
+    { geminiClientOverride: validGenerator }
+  );
+  assert.equal(successBridgeRes.status, 200);
+  const successPayload = (await successBridgeRes.json()) as {
+    aiMode: string;
+    paymentMode: string;
+    paymentSimulated: boolean;
+    settlement: { mode: string };
+    answer: { mode: string };
+  };
+  assert.equal(successPayload.aiMode, 'LIVE');
+  assert.equal(successPayload.paymentMode, 'DEMO');
+  assert.equal(successPayload.paymentSimulated, true);
+  assert.equal(successPayload.settlement.mode, 'DEMO');
+  assert.equal(successPayload.answer.mode, 'LIVE');
+  assert.equal(capturedConfig?.maxOutputTokens, 900);
+  assert.equal(capturedConfig?.responseMimeType, 'application/json');
+
+  // 4b. Upstream Gemini API failure (500 / 429 / malformed JSON) — never leaks API key
+  const failing500Provider = new GeminiAnswerProvider({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    clientOverride: {
+      async generateContent() {
+        throw new ApiError({
+          message: `Internal failure calling url with key=${secretEnv.GEMINI_API_KEY}`,
+          status: 500,
+        });
+      },
+    },
+  });
+  await assert.rejects(
+    () => failing500Provider.generateAnswer('Valid question about distributed consensus?'),
+    (err: unknown) =>
+      err instanceof HttpError &&
+      err.status === 502 &&
+      err.code === 'GEMINI_UPSTREAM_ERROR' &&
+      !err.message.includes('AIzaSySecretKeyNeverExpose')
+  );
+
+  const failing429Provider = new GeminiAnswerProvider({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    clientOverride: {
+      async generateContent() {
+        throw new ApiError({ message: 'Quota exceeded', status: 429 });
+      },
+    },
+  });
+  await assert.rejects(
+    () => failing429Provider.generateAnswer('Valid question about distributed consensus?'),
+    (err: unknown) =>
+      err instanceof HttpError && err.status === 429 && err.code === 'GEMINI_RATE_LIMITED'
+  );
+
+  const malformedProvider = new GeminiAnswerProvider({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    clientOverride: {
+      async generateContent() {
+        return { text: 'not valid json {{{' };
+      },
+    },
+  });
+  await assert.rejects(
+    () => malformedProvider.generateAnswer('Valid question about distributed consensus?'),
+    (err: unknown) =>
+      err instanceof HttpError && err.status === 502 && err.code === 'GEMINI_INVALID_RESPONSE'
+  );
+
+  // 5. Rate-limit enforcement on /api/dev/gemini-ask (max 10 req/min per IP)
+  resetRateLimiterForTests();
+  let saw429 = false;
+  for (let i = 0; i < 12; i += 1) {
+    const r = await workerEntry.fetch(
+      new Request('https://payperask.workers.dev/api/dev/gemini-ask', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '203.0.113.200',
+          [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+        },
+        body: JSON.stringify({ question: 'Testing live Gemini endpoint rate limit?' }),
+      }),
+      secretEnv
+    );
+    if (r.status === 429) {
+      saw429 = true;
+      break;
+    }
+  }
+  assert.equal(saw429, true, 'Expected 429 rate limit on /api/dev/gemini-ask after 10 requests');
+
+  console.log('[PASS] All Phase 2B Gemini, security, validation, and DEMO separation tests passed.');
 }
 
 runTests().catch((err) => {
