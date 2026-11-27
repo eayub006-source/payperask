@@ -52,40 +52,47 @@ export async function handleDevElevenLabsTtsPost(
   }
 
   const body = await parseBoundedJsonBody(request);
-  const { text, voiceId } = validateSpeechInput(body);
+  const { text, voiceId, audition } = validateSpeechInput(body);
 
   const paymentHeader =
     request.headers.get('x-payment') ?? request.headers.get('payment-signature');
 
   const runtime = resolveWorkerRuntimeConfig(env, ctx.url);
-  const demoPaymentVerifier = new DemoServerX402PaymentProvider({
-    cluster: runtime.cluster,
-    amountUsdc: runtime.questionPriceUsdc,
-  });
 
-  const requirements = await demoPaymentVerifier.createPaymentRequirements({
-    question: text.slice(0, 200),
-    resourcePath: ctx.url.pathname,
-  });
+  // Arbitrary speech synthesis requires a verified simulated `X-PAYMENT` proof header.
+  // Fixed-sentence voice channel auditions (`audition: true`, locked strictly to `VOICE_AUDITION_SAMPLE_TEXT`
+  // and cached per Worker isolate + browser Blob URL) are permitted pre-settlement so users can hear
+  // each real ElevenLabs voice before choosing a channel.
+  if (!audition) {
+    const demoPaymentVerifier = new DemoServerX402PaymentProvider({
+      cluster: runtime.cluster,
+      amountUsdc: runtime.questionPriceUsdc,
+    });
 
-  if (!paymentHeader || !paymentHeader.trim()) {
-    throw new PaymentRequiredError(
-      'HTTP 402 Payment Required: attach a valid X-PAYMENT authorization proof header.',
-      requirements as unknown as Record<string, unknown>
-    );
-  }
+    const requirements = await demoPaymentVerifier.createPaymentRequirements({
+      question: text.slice(0, 200),
+      resourcePath: ctx.url.pathname,
+    });
 
-  const verification = await demoPaymentVerifier.verifyPayment({
-    paymentHeader,
-    requirements,
-    signal,
-  });
+    if (!paymentHeader || !paymentHeader.trim()) {
+      throw new PaymentRequiredError(
+        'HTTP 402 Payment Required: attach a valid X-PAYMENT authorization proof header.',
+        requirements as unknown as Record<string, unknown>
+      );
+    }
 
-  if (!verification.verified) {
-    throw new PaymentRequiredError(
-      verification.failureReason ?? 'Payment verification failed.',
-      requirements as unknown as Record<string, unknown>
-    );
+    const verification = await demoPaymentVerifier.verifyPayment({
+      paymentHeader,
+      requirements,
+      signal,
+    });
+
+    if (!verification.verified) {
+      throw new PaymentRequiredError(
+        verification.failureReason ?? 'Payment verification failed.',
+        requirements as unknown as Record<string, unknown>
+      );
+    }
   }
 
   const ttsProvider = new ElevenLabsVoiceProvider({

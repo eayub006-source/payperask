@@ -172,13 +172,33 @@ export async function executeVerifiedPaidBriefing(params: {
   }
 
   // Only after both server-side verification AND settlement succeed may AI + Voice run:
+  const geminiStartedAt = Date.now();
   const answer = await registry.ai.generateAnswer(question, { signal });
-  const speechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`;
+  const geminiElapsedMs = Math.max(1, Date.now() - geminiStartedAt);
 
+  const rawSpeechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`
+    .replace(/\s+/g, ' ')
+    .trim();
+  const speechText =
+    rawSpeechText.length > 3800
+      ? `${rawSpeechText.slice(0, 3797).trimEnd()}...`
+      : rawSpeechText;
+
+  const ttsStartedAt = Date.now();
   let voice;
   let voiceWarning: { code: string; message: string } | undefined;
   try {
     voice = await registry.voice.synthesize(speechText, voiceId, { signal });
+    if (
+      registry.profile === 'gemini_dev_bridge' &&
+      registry.voice.selectionMode !== 'live_ready'
+    ) {
+      voiceWarning = {
+        code: 'ELEVENLABS_NOT_CONFIGURED',
+        message:
+          'ELEVENLABS_API_KEY is not configured in Cloudflare Worker secrets; audio is running in DEMO preview mode.',
+      };
+    }
   } catch (err) {
     // In `gemini_dev_bridge`, never discard a real Gemini answer if ElevenLabs TTS fails (e.g.
     // quota exhausted or invalid voice key). Fall back cleanly to honest `DEMO` voice metadata
@@ -197,11 +217,16 @@ export async function executeVerifiedPaidBriefing(params: {
       throw err;
     }
   }
+  const ttsElapsedMs = Math.max(1, Date.now() - ttsStartedAt);
 
   return {
     settlement,
     answer,
     voice,
+    stageTimingsMs: {
+      gemini: geminiElapsedMs,
+      elevenlabs: ttsElapsedMs,
+    },
     ...(voiceWarning ? { voiceWarning } : {}),
   };
 }

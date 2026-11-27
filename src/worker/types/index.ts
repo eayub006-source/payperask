@@ -67,12 +67,40 @@ export interface GeminiModelCatalogSnapshot {
   errorMessage?: string;
 }
 
+export interface ElevenLabsVoiceSynthesisProbeItem {
+  profileId: string;
+  profileName: string;
+  primaryVoiceId: string;
+  resolvedVoiceId: string | null;
+  resolvedVoiceName?: string;
+  catalogCategory?: string;
+  usedFallbackVoice: boolean;
+  modelId: string | null;
+  synthesisOk: boolean;
+  validMp3Header: boolean;
+  audioBytes: number;
+  durationSeconds: number;
+  cached: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface ElevenLabsVoiceCatalogSnapshot {
   checkedAt: string;
   reachable: boolean;
   configuredModel: string;
   totalVoicesReturned: number;
   mappedProfilesAvailable: Record<string, boolean>;
+  catalogVoices?: Array<{
+    voiceId: string;
+    name: string;
+    category?: string;
+  }>;
+  synthesisVerification?: {
+    testSentence: string;
+    checkedAt: string;
+    profiles: Record<string, ElevenLabsVoiceSynthesisProbeItem>;
+  };
   errorCode?: string;
   errorMessage?: string;
 }

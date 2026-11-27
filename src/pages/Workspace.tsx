@@ -53,6 +53,7 @@ export const Workspace: React.FC = () => {
   const [authorization, setAuthorization] = useState<PaymentAuthorizationResult | null>(null);
   const [answer, setAnswer] = useState<AIAnswerResult | null>(null);
   const [voiceResult, setVoiceResult] = useState<SynthesizedVoiceResult | null>(null);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [simulateFailure, setSimulateFailure] = useState(false);
 
@@ -133,6 +134,7 @@ export const Workspace: React.FC = () => {
 
     setValidationError(null);
     setErrorMessage(null);
+    setAudioNotice(null);
     setAnswer(null);
     setVoiceResult(null);
     setAuthorization(null);
@@ -187,6 +189,7 @@ export const Workspace: React.FC = () => {
 
     try {
       setErrorMessage(null);
+      setAudioNotice(null);
       setPhase('awaiting_signature');
 
       const authPromise = services.payments.authorizePayment({
@@ -217,13 +220,49 @@ export const Workspace: React.FC = () => {
       setAnswer(generatedAnswer);
 
       setPhase('synthesizing_voice');
+      const speechText = `${generatedAnswer.summary} ${generatedAnswer.bodyParagraphs.join(' ')}`
+        .replace(/\s+/g, ' ')
+        .trim();
+
       let synthesizedVoice: SynthesizedVoiceResult;
-      if (generatedAnswer.bundledVoice) {
-        // LIVE backend already converted the Gemini answer to speech (or explicit DEMO fallback if unconfigured)
+      if (
+        generatedAnswer.bundledVoice &&
+        generatedAnswer.bundledVoice.mode === 'LIVE' &&
+        generatedAnswer.bundledVoice.audioUrl
+      ) {
+        // Bundled server-side ElevenLabs MP3 audio succeeded in the same request
         synthesizedVoice = generatedAnswer.bundledVoice;
+      } else if (settings.aiProviderMode === 'LIVE') {
+        // Guarantee initial LIVE Ask attempts standalone ElevenLabs TTS before ever falling back to DEMO
+        try {
+          synthesizedVoice = await selectVoiceSynthesisService('LIVE').synthesizeSpeech({
+            text: speechText,
+            voiceId: selectedVoiceId,
+            paymentProof: authResult,
+            signal: controller.signal,
+          });
+        } catch (ttsErr) {
+          if (ttsErr instanceof DOMException && ttsErr.name === 'AbortError') {
+            throw ttsErr;
+          }
+          const ttsMessage =
+            generatedAnswer.voiceWarning?.message ||
+            (ttsErr instanceof Error
+              ? ttsErr.message
+              : 'ElevenLabs neural speech synthesis failed.');
+          setAudioNotice(
+            `ElevenLabs TTS could not render neural audio (${ttsMessage}). Your LIVE Gemini answer is preserved above; player is running in honest DEMO preview mode.`
+          );
+          synthesizedVoice =
+            generatedAnswer.bundledVoice ??
+            (await selectVoiceSynthesisService('DEMO').synthesizeSpeech({
+              text: speechText,
+              voiceId: selectedVoiceId,
+              signal: controller.signal,
+            }));
+        }
       } else {
-        const speechText = `${generatedAnswer.summary} ${generatedAnswer.bodyParagraphs.join(' ')}`;
-        const activeVoiceService = selectVoiceSynthesisService(settings.aiProviderMode);
+        const activeVoiceService = selectVoiceSynthesisService('DEMO');
         synthesizedVoice = await activeVoiceService.synthesizeSpeech({
           text: speechText,
           voiceId: selectedVoiceId,
@@ -295,8 +334,11 @@ export const Workspace: React.FC = () => {
     if (!answer || regeneratingVoice) return;
     setRegeneratingVoice(true);
     setErrorMessage(null);
+    setAudioNotice(null);
     try {
-      const speechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`;
+      const speechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`
+        .replace(/\s+/g, ' ')
+        .trim();
       const shouldUseLiveVoice =
         settings.aiProviderMode === 'LIVE' && Boolean(authorization?.paymentProofHeader);
       const activeVoiceService = selectVoiceSynthesisService(
@@ -313,7 +355,7 @@ export const Workspace: React.FC = () => {
         err instanceof Error
           ? err.message
           : 'Could not synthesize voice with the selected channel.';
-      setErrorMessage(message);
+      setAudioNotice(message);
     } finally {
       setRegeneratingVoice(false);
     }
@@ -324,6 +366,7 @@ export const Workspace: React.FC = () => {
     setQuestion('');
     setValidationError(null);
     setErrorMessage(null);
+    setAudioNotice(null);
     setQuote(null);
     setAuthorization(null);
     setAnswer(null);
@@ -474,6 +517,7 @@ export const Workspace: React.FC = () => {
           <AnswerPanel
             answer={answer}
             voiceResult={voiceResult}
+            audioNotice={audioNotice}
             autoPlay={settings.playback.autoPlayResponses}
             regeneratingVoice={regeneratingVoice}
             onRegenerateVoice={handleRegenerateVoice}

@@ -1,7 +1,7 @@
 import type { Caip2SolanaNetwork, SolanaClusterSlug } from '../types';
 
 export const APPLICATION_NAME = 'PayPerAsk';
-export const APPLICATION_VERSION = '0.4.0-phase2c-elevenlabs';
+export const APPLICATION_VERSION = '0.4.1-phase2c1-elevenlabs-verified';
 
 export const DEFAULT_QUESTION_PRICE_USDC = 0.2;
 export const USDC_DECIMALS = 6;
@@ -36,9 +36,17 @@ export const DEFAULT_ELEVENLABS_FALLBACK_MODEL = 'eleven_multilingual_v2';
 export const DEFAULT_ELEVENLABS_OUTPUT_FORMAT = 'mp3_44100_128';
 
 /**
+ * Short fixed studio audition sentence (shared across all four voices to verify intelligibility
+ * and keep character cost minimal — 49 chars, cached per isolate + browser Blob URL).
+ */
+export const VOICE_AUDITION_SAMPLE_TEXT =
+  'PayPerAsk audio briefing ready on Solana x402.';
+
+/**
  * Canonical mapping from PayPerAsk Studio Voice Profile IDs (`Aria`, `Marcus`, `Claire`, `Devon`)
- * to official ElevenLabs premade voice IDs, with ordered fallback voice IDs if a specific premade
- * voice is unavailable on a given ElevenLabs workspace.
+ * to official ElevenLabs premade voice IDs, with ordered fallback voice IDs (including both current
+ * premade voices and official ElevenLabs Infinity replacements) if a specific voice ID is retired,
+ * plan-restricted (`402 paid_plan_required` / `free_users_not_allowed`), or `404` on the workspace.
  */
 export const ELEVENLABS_VOICE_MAPPING: Record<
   string,
@@ -51,22 +59,38 @@ export const ELEVENLABS_VOICE_MAPPING: Record<
   el_aria_studio: {
     primaryVoiceId: '9BWtsMINqrJLrRacOk9x', // Aria (Neutral North American · Informative/Executive)
     elevenLabsName: 'Aria',
-    fallbackVoiceIds: ['EXAVITQu4vr4xnSDxMaL', 'FGY2WhTYpPnrIDTdsKH5'], // Sarah, Laura
+    fallbackVoiceIds: [
+      'EXAVITQu4vr4xnSDxMaL', // Sarah (Premade North American female)
+      'FGY2WhTYpPnrIDTdsKH5', // Laura (Premade North American female)
+      'WQP7cQUF5aAS6Axh5yaa', // Elara - Crisp Pro Narrator (Infinity replacement)
+    ],
   },
   el_marcus_brief: {
     primaryVoiceId: 'N2lVS1w4EtoT3dr4eOWO', // Callum (Transatlantic · Low-register analytical)
     elevenLabsName: 'Callum',
-    fallbackVoiceIds: ['JBFqnCBsd6RMkjVDRZzb', 'nPczCjzI2devNBz1zQrb'], // George, Brian
+    fallbackVoiceIds: [
+      'JBFqnCBsd6RMkjVDRZzb', // George (Premade British/Transatlantic baritone)
+      'onwK4e9ZLuTAKqWW03F9', // Daniel (Premade authoritative anchor)
+      'nPczCjzI2devNBz1zQrb', // Brian (Premade deep baritone)
+    ],
   },
   el_claire_research: {
     primaryVoiceId: 'Xb7hH8MSUJpSbSDYk0k2', // Alice (British RP · Editorial & policy narration)
     elevenLabsName: 'Alice',
-    fallbackVoiceIds: ['pFZP5JQG7iQjIQuC4Bku', 'EXAVITQu4vr4xnSDxMaL'], // Lily, Sarah
+    fallbackVoiceIds: [
+      'pFZP5JQG7iQjIQuC4Bku', // Lily (Premade British female)
+      'EXAVITQu4vr4xnSDxMaL', // Sarah (Premade calm female)
+      'BFd5oBc2DDna33pSi4Gf', // Alicia - Polished Global Anchor (Infinity replacement)
+    ],
   },
   el_devon_concise: {
     primaryVoiceId: 'cjVigY5qzO86Huf0OWal', // Eric (North American · Focused conversational/systems)
     elevenLabsName: 'Eric',
-    fallbackVoiceIds: ['CwhRBWXzGAHq8TQ4Fs17', 'nPczCjzI2devNBz1zQrb'], // Roger, Brian
+    fallbackVoiceIds: [
+      'CwhRBWXzGAHq8TQ4Fs17', // Roger (Premade American male)
+      'iP95p4xoKVk53GoZ742B', // Chris (Premade American male)
+      'nPczCjzI2devNBz1zQrb', // Brian (Premade American male)
+    ],
   },
 };
 
@@ -103,15 +127,15 @@ export const SECURITY_LIMITS = {
   ELEVENLABS_TIMEOUT_MS: 18_000,
   ELEVENLABS_VOICES_PROBE_TIMEOUT_MS: 8_000,
   ELEVENLABS_VOICES_CACHE_TTL_MS: 60_000,
-  ELEVENLABS_AUDIO_CACHE_MAX_ENTRIES: 24,
-  ELEVENLABS_AUDIO_CACHE_TTL_MS: 15 * 60_000, // 15 min isolate cache
+  ELEVENLABS_AUDIO_CACHE_MAX_ENTRIES: 32,
+  ELEVENLABS_AUDIO_CACHE_TTL_MS: 30 * 60_000, // 30 min isolate cache
   MAX_AUDIO_RESPONSE_BYTES: 5 * 1024 * 1024, // 5 MiB hard ceiling on upstream TTS audio binary
   MAX_REQUEST_BODY_BYTES: 16 * 1024, // 16 KiB max JSON payload
-  REQUEST_TIMEOUT_MS: 30_000, // Combined Gemini + ElevenLabs execution budget
+  REQUEST_TIMEOUT_MS: 45_000, // Combined Gemini (up to 20s) + ElevenLabs TTS (up to 18s) execution budget
   QUOTE_TTL_SECONDS: 120,
   RATE_LIMIT_WINDOW_MS: 60_000,
   RATE_LIMIT_MAX_READ_REQUESTS: 90,
-  RATE_LIMIT_MAX_WRITE_REQUESTS: 20,
+  RATE_LIMIT_MAX_WRITE_REQUESTS: 30,
   RATE_LIMIT_MAX_LIVE_GEMINI_REQUESTS: 10, // Tighter per-IP cap for live Gemini calls
-  RATE_LIMIT_MAX_LIVE_TTS_REQUESTS: 12, // Tighter per-IP cap for live ElevenLabs TTS calls
+  RATE_LIMIT_MAX_LIVE_TTS_REQUESTS: 20, // Per-IP cap for live ElevenLabs TTS + voice auditions
 } as const;

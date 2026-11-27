@@ -55,32 +55,56 @@ export class LiveElevenLabsVoiceProvider implements VoiceSynthesisService {
   }
 
   async synthesizeSpeech(input: SynthesizeVoiceInput): Promise<SynthesizedVoiceResult> {
-    const trimmed = input.text.trim();
+    const isAudition = input.audition === true;
+    const trimmed = isAudition
+      ? 'PayPerAsk audio briefing ready on Solana x402.'
+      : input.text.trim();
+
     const cached = getCachedClientVoiceResult(input.voiceId, trimmed);
     if (cached && cached.audioUrl) {
       return cached;
     }
 
-    if (!input.paymentProof?.paymentProofHeader) {
+    if (!isAudition && !input.paymentProof?.paymentProofHeader) {
       throw new Error(
         'Voice synthesis requires an active x402 authorization proof header.'
       );
     }
 
-    const response = await fetch(`${appConfig.apiBasePath}/dev/elevenlabs-tts`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'X-PAYMENT': input.paymentProof.paymentProofHeader,
-        'X-PayPerAsk-Dev-AI-Bridge': 'phase2b-simulated-x402',
-      },
-      body: JSON.stringify({
-        text: trimmed,
-        voiceId: input.voiceId,
-      }),
-      signal: input.signal,
-    });
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'X-PayPerAsk-Dev-AI-Bridge': 'phase2b-simulated-x402',
+    };
+    if (input.paymentProof?.paymentProofHeader) {
+      headers['X-PAYMENT'] = input.paymentProof.paymentProofHeader;
+    }
+
+    const executeFetch = () =>
+      fetch(`${appConfig.apiBasePath}/dev/elevenlabs-tts`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(
+          isAudition
+            ? { voiceId: input.voiceId, audition: true }
+            : { text: trimmed, voiceId: input.voiceId }
+        ),
+        signal: input.signal,
+      });
+
+    let response: Response;
+    try {
+      response = await executeFetch();
+    } catch (firstErr) {
+      if (firstErr instanceof DOMException && firstErr.name === 'AbortError') {
+        throw firstErr;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+      if (input.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      response = await executeFetch();
+    }
 
     if (!response.ok) {
       let backendMessage: string | undefined;

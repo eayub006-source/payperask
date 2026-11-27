@@ -6,6 +6,7 @@ import { VoicePlayer } from '../voice/VoicePlayer';
 interface AnswerPanelProps {
   answer: AIAnswerResult;
   voiceResult: SynthesizedVoiceResult;
+  audioNotice?: string | null;
   autoPlay?: boolean;
   regeneratingVoice?: boolean;
   onRegenerateVoice?: () => void;
@@ -15,6 +16,7 @@ interface AnswerPanelProps {
 export const AnswerPanel: React.FC<AnswerPanelProps> = ({
   answer,
   voiceResult,
+  audioNotice = null,
   autoPlay = false,
   regeneratingVoice = false,
   onRegenerateVoice,
@@ -103,6 +105,15 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
       </div>
 
       <div className="p-5 sm:p-6 space-y-6">
+        {audioNotice && (
+          <div
+            role="status"
+            className="border-l-2 border-signal-amber bg-canvas px-4 py-3 font-mono text-xs text-signal-amber"
+          >
+            AUDIO CHANNEL DIAGNOSTIC // {audioNotice}
+          </div>
+        )}
+
         {/* Audio Master Transport */}
         <VoicePlayer voiceResult={voiceResult} autoPlay={autoPlay} />
 

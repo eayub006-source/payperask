@@ -99,6 +99,7 @@ export async function handleDevGeminiAskPost(
       settlement: result.settlement,
       answer: result.answer,
       voice: result.voice,
+      stageTimingsMs: result.stageTimingsMs,
       ...(result.voiceWarning ? { voiceWarning: result.voiceWarning } : {}),
     },
     {
