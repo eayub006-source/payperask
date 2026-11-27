@@ -1,0 +1,187 @@
+import type { VoiceProfile } from '../../types';
+
+export type RuntimeEnvironment = 'development' | 'preview' | 'production';
+export type RuntimeExecutionMode = 'DEMO' | 'LIVE';
+export type ProviderSelectionMode = 'demo' | 'live_unconfigured' | 'live_ready';
+
+export type Caip2SolanaNetwork =
+  | 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1' // Solana Devnet
+  | 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'; // Solana Mainnet-Beta
+
+export type SolanaClusterSlug = 'solana-devnet' | 'solana-mainnet-beta';
+
+/**
+ * Cloudflare Worker environment bindings & secrets.
+ * Sensitive credentials MUST be provisioned via Cloudflare Worker Secrets (`wrangler secret put ...`)
+ * and NEVER returned in any HTTP response or exposed via `VITE_*` client variables.
+ */
+export interface WorkerEnv {
+  /** Static SPA assets binding (`./dist`) configured in wrangler.jsonc */
+  ASSETS?: Fetcher;
+
+  /** Optional non-secret runtime overrides */
+  APP_ENV?: string;
+  PAYPERASK_MODE?: string;
+  SOLANA_NETWORK?: string;
+  QUESTION_PRICE_USDC?: string;
+  X402_FACILITATOR_URL?: string;
+  X402_RECIPIENT_WALLET?: string;
+  X402_RECIPIENT_USDC_TOKEN_ACCOUNT?: string;
+
+  /** Server-side secrets ONLY (never serialized or logged) */
+  GEMINI_API_KEY?: string;
+  ELEVENLABS_API_KEY?: string;
+  X402_FACILITATOR_API_KEY?: string;
+}
+
+export interface RequestContext {
+  requestId: string;
+  clientIp: string;
+  startedAtMs: number;
+  url: URL;
+}
+
+export interface ApiErrorPayload {
+  error: {
+    code: string;
+    message: string;
+    requestId: string;
+    details?: Record<string, unknown>;
+  };
+}
+
+export interface IntegrationReadiness {
+  configured: boolean;
+  enabled: boolean;
+  provider: string;
+  mode: ProviderSelectionMode;
+}
+
+export interface HealthApiResponse {
+  application: string;
+  version: string;
+  status: 'ok' | 'degraded';
+  environment: RuntimeEnvironment;
+  mode: RuntimeExecutionMode;
+  timestamp: string;
+  requestId: string;
+  integrations: {
+    gemini: IntegrationReadiness;
+    elevenlabs: IntegrationReadiness;
+    x402Solana: IntegrationReadiness;
+  };
+}
+
+export interface PublicConfigApiResponse {
+  application: string;
+  mode: RuntimeExecutionMode;
+  liveModeAvailable: boolean;
+  payment: {
+    amountUsdc: number;
+    amountAtomicUnits: string;
+    currency: 'USDC';
+    decimals: 6;
+    scheme: 'exact';
+    protocol: 'x402-v2';
+    network: SolanaClusterSlug;
+    caip2NetworkId: Caip2SolanaNetwork;
+    usdcMintAddress: string;
+    supportedWallets: readonly ('Phantom' | 'Solflare' | 'Backpack')[];
+  };
+  limits: {
+    minQuestionLength: number;
+    maxQuestionLength: number;
+    maxRequestBodyBytes: number;
+    requestTimeoutMs: number;
+    rateLimitPerMinute: number;
+  };
+  voices: VoiceProfile[];
+  features: {
+    demoSimulation: boolean;
+    livePaymentsEnabled: boolean;
+    liveGeminiEnabled: boolean;
+    liveElevenLabsEnabled: boolean;
+    voiceRegenerationFree: boolean;
+    mainnetEnabled: boolean;
+  };
+}
+
+/**
+ * x402 V2 `exact` scheme payment requirement descriptor (Solana Devnet USDC).
+ */
+export interface X402PaymentRequirements {
+  x402Version: 2;
+  scheme: 'exact';
+  network: Caip2SolanaNetwork;
+  cluster: SolanaClusterSlug;
+  maxAmountRequired: string;
+  amountUsdc: number;
+  asset: string;
+  payTo: string;
+  resource: string;
+  description: string;
+  mimeType: 'application/json';
+  maxTimeoutSeconds: number;
+  quoteId: string;
+  questionSha256: string;
+  expiresAt: string;
+  mode: RuntimeExecutionMode;
+}
+
+export interface PaymentVerificationInput {
+  paymentHeader: string | null;
+  requirements: X402PaymentRequirements;
+  signal?: AbortSignal;
+}
+
+export interface PaymentVerificationOutcome {
+  verified: boolean;
+  payerAddress?: string;
+  quoteId: string;
+  network: Caip2SolanaNetwork;
+  mode: RuntimeExecutionMode;
+  failureReason?: string;
+}
+
+export interface PaymentSettlementInput {
+  paymentHeader: string;
+  requirements: X402PaymentRequirements;
+  verification: PaymentVerificationOutcome;
+  signal?: AbortSignal;
+}
+
+export interface PaymentSettlementOutcome {
+  settled: boolean;
+  transactionSignature: string | null;
+  settledAt: string;
+  network: Caip2SolanaNetwork;
+  amountAtomicUnits: string;
+  mode: RuntimeExecutionMode;
+  failureReason?: string;
+}
+
+export interface ServerAIAnswerOutput {
+  answerId: string;
+  question: string;
+  summary: string;
+  bodyParagraphs: string[];
+  keyTakeaways: string[];
+  modelLabel: string;
+  latencyMs: number;
+  createdAt: string;
+  mode: RuntimeExecutionMode;
+  simulatedNotice?: string;
+}
+
+export interface ServerVoiceSynthesisOutput {
+  audioId: string;
+  voiceId: string;
+  voiceName: string;
+  durationSeconds: number;
+  waveformPeaks: number[];
+  transcript: string;
+  audioContentType?: 'audio/mpeg';
+  audioBase64?: string;
+  mode: RuntimeExecutionMode;
+  simulatedNotice?: string;
+}

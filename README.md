@@ -4,8 +4,8 @@
 
 PayPerAsk is an AI voice assistant that allows users to pay per question instead of subscribing to monthly AI plans. It combines **Google Gemini** for intelligent responses, **ElevenLabs** for natural voice generation, and **Solana x402** for micropayments.
 
-> **Current Version — Frontend Foundation (`DEMO MODE`)**
-> This repository contains the responsive frontend foundation of PayPerAsk running with deterministic local mock providers for AI answers, voice synthesis, wallet connection, and x402 payment quotes. **No real cryptocurrency transactions, on-chain settlements, live Gemini API calls, or live ElevenLabs neural audio streams are executed in this build.** Every simulated payment, audio preview, and ledger record is explicitly labeled `DEMO`.
+> **Current Version — Phase 2A Backend Foundation + Redesigned Frontend (`DEMO MODE`)**
+> PayPerAsk runs as an integrated **Cloudflare Worker + React/Vite SPA** deployment. The Worker handles `/api/*` endpoints (`GET /api/health`, `GET /api/config`, `POST /api/ask` payment-gated security boundary) while serving the redesigned static frontend (`./dist`) with SPA fallback. **Real payment settlement, live Google Gemini inference, and live ElevenLabs neural audio remain intentionally disabled in Phase 2A**; all client interactions use explicit `DEMO` simulation providers with zero exposed secrets.
 
 ---
 
@@ -82,12 +82,15 @@ PayPerAsk pairs **HTTP 402 Payment Required (`x402 V2`)** on **Solana (`SPL USDC
 - **React Router v7** (SPA client-side routing)
 - **Lucide React** (iconography)
 
-### Prepared Target Integrations
-- **Google Gemini API** (server-side LLM answer synthesis)
-- **ElevenLabs Text-to-Speech API** (server-side neural voice synthesis)
-- **Solana Wallet Adapter** (`@solana/wallet-adapter-react`)
-- **x402 V2 Payment Protocol** on **Solana Devnet** (`USDC`)
-- **Node.js Backend** + **Vercel** deployment
+### Active Cloudflare Worker Backend Stack (Phase 2A)
+- **Cloudflare Workers Runtime** (`wrangler.jsonc` with `ASSETS` static binding + `run_worker_first: ["/api/*"]` + `previews: {}`)
+- **Modular TypeScript Worker Architecture** (`src/worker/{routes,services,providers,middleware,types,utils}`)
+- **Security Guardrails:** Request body size & question length validation, sliding-window per-client rate limiting, execution timeouts (`AbortSignal`), secret redaction, and strict x402 V2 server-side payment gate
+
+### Prepared Target Integrations (Phase 2B)
+- **Google Gemini API** (`GeminiAnswerProvider` — server-side LLM answer synthesis via Worker secret `GEMINI_API_KEY`)
+- **ElevenLabs Text-to-Speech API** (`ElevenLabsVoiceProvider` — server-side neural voice synthesis via Worker secret `ELEVENLABS_API_KEY`)
+- **Solana x402 V2 Payment Protocol** (`SolanaX402PaymentProvider` — `exact` scheme, Devnet USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`, CAIP-2 `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, Phantom/Solflare/Backpack frontend wallet adapter)
 
 ---
 
@@ -257,13 +260,12 @@ Because UI components depend strictly on `src/services/*/types.ts` interfaces wi
 
 ## 13. Deployment Instructions
 
-The project includes a ready-to-use `vercel.json` for zero-config SPA deployment on **Vercel**:
+PayPerAsk deploys natively to **Cloudflare Workers** (serving both `/api/*` Worker routes and `./dist` SPA static assets from a single Worker):
 
-1. Push the repository to GitHub.
-2. Import the repository in the [Vercel Dashboard](https://vercel.com/new).
-3. Confirm build settings (auto-detected by Vercel):
-   - **Framework Preset:** `Vite`
+1. Push the repository to GitHub (`eayub006-source/payperask`).
+2. Connect the repository to **Cloudflare Workers Builds** targeting the `payperask` Worker:
    - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-4. (Optional) Add any `VITE_*` public variables from `.env.example` under **Project Settings → Environment Variables**.
-5. Click **Deploy**. Client-side routes (`/`, `/app`, `/history`, `/settings`) are automatically handled by `vercel.json` rewrites, while `/api/*` is reserved for future serverless/Node backend endpoints.
+   - **Deploy Command:** `npx wrangler deploy`
+   - **Non-production Preview Command:** `npx wrangler preview` (supported via `"previews": {}` in `wrangler.jsonc`)
+3. (Phase 2B) Configure server-only secrets via Cloudflare Worker Secrets (`npx wrangler secret put GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `X402_FACILITATOR_API_KEY`) — never as `VITE_*` variables.
+4. Client-side routes (`/`, `/app`, `/history`, `/settings`) resolve via `not_found_handling: "single-page-application"`, while `/api/*` executes the Worker first via `run_worker_first: ["/api/*"]`.

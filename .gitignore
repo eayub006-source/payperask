@@ -16,6 +16,8 @@ out
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
 
 # Editor directories and files
 .vscode/*
