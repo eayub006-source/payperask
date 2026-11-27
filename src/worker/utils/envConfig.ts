@@ -8,6 +8,7 @@ import type {
   WorkerEnv,
 } from '../types';
 import {
+  DEFAULT_GEMINI_MODEL,
   DEFAULT_QUESTION_PRICE_USDC,
   SOLANA_CAIP2_BY_CLUSTER,
   SOLANA_DEVNET_USDC_MINT,
@@ -17,6 +18,8 @@ export interface ResolvedWorkerRuntimeConfig {
   environment: RuntimeEnvironment;
   mode: RuntimeExecutionMode;
   liveModeAvailable: boolean;
+  liveGeminiAvailable: boolean;
+  geminiModel: string;
   questionPriceUsdc: number;
   cluster: SolanaClusterSlug;
   caip2NetworkId: Caip2SolanaNetwork;
@@ -33,7 +36,7 @@ export interface ResolvedWorkerRuntimeConfig {
   voices: typeof VOICE_PROFILES;
 }
 
-function hasNonEmptySecret(value: string | undefined): boolean {
+export function hasNonEmptySecret(value: string | undefined): boolean {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (trimmed.length < 8) return false;
@@ -68,12 +71,20 @@ export function resolveQuestionPriceUsdc(env: WorkerEnv): number {
 }
 
 export function resolveSolanaCluster(env: WorkerEnv): SolanaClusterSlug {
-  // Phase 2A locks settlement preparation to Solana Devnet for safety
+  // Phase 2B locks settlement preparation to Solana Devnet for safety
   const raw = env.SOLANA_NETWORK?.trim().toLowerCase();
   if (raw === 'solana-devnet' || !raw) {
     return 'solana-devnet';
   }
   return 'solana-devnet';
+}
+
+export function resolveGeminiModel(env: WorkerEnv): string {
+  const raw = env.GEMINI_MODEL?.trim();
+  if (raw && /^[a-z0-9._-]+$/i.test(raw)) {
+    return raw;
+  }
+  return DEFAULT_GEMINI_MODEL;
 }
 
 /**
@@ -88,6 +99,7 @@ export function resolveWorkerRuntimeConfig(
   const questionPriceUsdc = resolveQuestionPriceUsdc(env);
   const cluster = resolveSolanaCluster(env);
   const caip2NetworkId = SOLANA_CAIP2_BY_CLUSTER[cluster];
+  const geminiModel = resolveGeminiModel(env);
 
   const geminiSecretPresent = hasNonEmptySecret(env.GEMINI_API_KEY);
   const elevenLabsSecretPresent = hasNonEmptySecret(env.ELEVENLABS_API_KEY);
@@ -98,19 +110,18 @@ export function resolveWorkerRuntimeConfig(
     env.X402_FACILITATOR_URL && env.X402_FACILITATOR_URL.trim().startsWith('https://')
   );
 
-  // Phase 2A explicitly keeps real payment processing and live upstream invocation disabled
-  // until Phase 2B wires live x402 facilitator verification + Gemini + ElevenLabs SDK calls.
-  const requestedLive = env.PAYPERASK_MODE?.trim().toUpperCase() === 'LIVE';
-  const allSecretsPresent =
-    geminiSecretPresent && elevenLabsSecretPresent && recipientConfigured && facilitatorConfigured;
-
-  const liveModeAvailable = false; // Phase 2A gate: real settlement & live providers intentionally not yet enabled
-  const mode: RuntimeExecutionMode = requestedLive && allSecretsPresent && liveModeAvailable ? 'LIVE' : 'DEMO';
+  // Real Gemini AI is available whenever GEMINI_API_KEY is configured in Worker Secrets.
+  // Real x402 payment settlement & ElevenLabs TTS remain disabled until subsequent phases.
+  const liveGeminiAvailable = geminiSecretPresent;
+  const liveModeAvailable = false; // Full end-to-end LIVE payment settlement remains disabled in Phase 2B
+  const mode: RuntimeExecutionMode = 'DEMO';
 
   return {
     environment,
     mode,
     liveModeAvailable,
+    liveGeminiAvailable,
+    geminiModel,
     questionPriceUsdc,
     cluster,
     caip2NetworkId,
@@ -122,9 +133,10 @@ export function resolveWorkerRuntimeConfig(
     integrations: {
       gemini: {
         configured: geminiSecretPresent,
-        enabled: false,
-        provider: 'Google Gemini API',
-        mode: geminiSecretPresent ? 'live_unconfigured' : 'demo',
+        enabled: geminiSecretPresent,
+        provider: 'Google Gemini API (@google/genai)',
+        mode: geminiSecretPresent ? 'live_ready' : 'demo',
+        model: geminiModel,
       },
       elevenlabs: {
         configured: elevenLabsSecretPresent,

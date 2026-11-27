@@ -3,6 +3,7 @@ import { AIAnswerResult, PaymentAuthorizationResult } from '../../types';
 export interface GenerateAnswerInput {
   question: string;
   paymentProof: PaymentAuthorizationResult;
+  voiceId?: string;
   signal?: AbortSignal;
 }
 

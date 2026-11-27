@@ -5,6 +5,7 @@ import {
 import { withRequestTimeout } from './middleware/timeout';
 import { handleAskPost } from './routes/ask';
 import { handleConfigGet } from './routes/config';
+import { handleDevGeminiAskPost } from './routes/devGeminiAsk';
 import { handleHealthGet } from './routes/health';
 import type { RequestContext, WorkerEnv } from './types';
 import { SECURITY_LIMITS } from './utils/constants';
@@ -30,7 +31,8 @@ function buildCorsPreflightResponse(request: Request, requestId: string): Respon
     headers: {
       'Access-Control-Allow-Origin': allowedOrigin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-PAYMENT, PAYMENT-SIGNATURE',
+      'Access-Control-Allow-Headers':
+        'Content-Type, X-PAYMENT, PAYMENT-SIGNATURE, X-PayPerAsk-Dev-AI-Bridge',
       'Access-Control-Max-Age': '86400',
       'X-Request-Id': requestId,
     },
@@ -79,6 +81,13 @@ async function routeApiRequest(
             throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Use POST for /api/ask.');
           }
           return await handleAskPost(request, env, ctx, rateHeaders, signal);
+        }
+
+        if (normalizedPath === '/api/dev/gemini-ask') {
+          if (request.method !== 'POST') {
+            throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Use POST for /api/dev/gemini-ask.');
+          }
+          return await handleDevGeminiAskPost(request, env, ctx, rateHeaders, signal);
         }
 
         throw new HttpError(

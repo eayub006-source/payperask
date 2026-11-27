@@ -22,6 +22,8 @@ export function handleConfigGet(
     application: APPLICATION_NAME,
     mode: runtime.mode,
     liveModeAvailable: runtime.liveModeAvailable,
+    liveGeminiAvailable: runtime.liveGeminiAvailable,
+    geminiModel: runtime.geminiModel,
     payment: {
       amountUsdc: runtime.questionPriceUsdc,
       amountAtomicUnits: usdcToAtomicUnits(runtime.questionPriceUsdc),
@@ -37,15 +39,18 @@ export function handleConfigGet(
     limits: {
       minQuestionLength: SECURITY_LIMITS.MIN_QUESTION_LENGTH,
       maxQuestionLength: SECURITY_LIMITS.MAX_QUESTION_LENGTH,
+      maxOutputTokens: SECURITY_LIMITS.MAX_OUTPUT_TOKENS,
       maxRequestBodyBytes: SECURITY_LIMITS.MAX_REQUEST_BODY_BYTES,
       requestTimeoutMs: SECURITY_LIMITS.REQUEST_TIMEOUT_MS,
       rateLimitPerMinute: SECURITY_LIMITS.RATE_LIMIT_MAX_WRITE_REQUESTS,
+      liveGeminiRateLimitPerMinute: SECURITY_LIMITS.RATE_LIMIT_MAX_LIVE_GEMINI_REQUESTS,
     },
     voices: runtime.voices,
     features: {
       demoSimulation: true,
       livePaymentsEnabled: false,
-      liveGeminiEnabled: false,
+      liveGeminiEnabled: runtime.liveGeminiAvailable,
+      liveGeminiDevBridgeEnabled: runtime.liveGeminiAvailable,
       liveElevenLabsEnabled: false,
       voiceRegenerationFree: true,
       mainnetEnabled: false,

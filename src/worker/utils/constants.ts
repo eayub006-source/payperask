@@ -1,10 +1,11 @@
 import type { Caip2SolanaNetwork, SolanaClusterSlug } from '../types';
 
 export const APPLICATION_NAME = 'PayPerAsk';
-export const APPLICATION_VERSION = '0.2.0-phase2a';
+export const APPLICATION_VERSION = '0.3.0-phase2b';
 
 export const DEFAULT_QUESTION_PRICE_USDC = 0.2;
 export const USDC_DECIMALS = 6;
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
 /**
  * CAIP-2 chain identifiers for Solana x402 V2 `exact` payment scheme.
@@ -23,16 +24,20 @@ export const DEMO_PLACEHOLDER_TREASURY = 'Pay402VaultDemo11111111111111111111111
 export const SUPPORTED_WALLETS = ['Phantom', 'Solflare', 'Backpack'] as const;
 
 /**
- * Request & security guardrails.
+ * Request, token, & security guardrails.
  */
 export const SECURITY_LIMITS = {
   MIN_QUESTION_LENGTH: 8,
   MAX_QUESTION_LENGTH: 1000,
+  MAX_INPUT_TOKEN_BUDGET_CHARS: 1000, // ~250 input tokens max per question
+  MAX_OUTPUT_TOKENS: 900, // Bounded output token cap for Gemini structured JSON
+  GEMINI_TIMEOUT_MS: 20_000,
   MAX_VOICE_TEXT_LENGTH: 4000,
   MAX_REQUEST_BODY_BYTES: 16 * 1024, // 16 KiB max JSON payload
-  REQUEST_TIMEOUT_MS: 15_000,
+  REQUEST_TIMEOUT_MS: 25_000,
   QUOTE_TTL_SECONDS: 120,
   RATE_LIMIT_WINDOW_MS: 60_000,
   RATE_LIMIT_MAX_READ_REQUESTS: 90,
   RATE_LIMIT_MAX_WRITE_REQUESTS: 20,
+  RATE_LIMIT_MAX_LIVE_GEMINI_REQUESTS: 10, // Tighter per-IP cap for live Gemini calls
 } as const;

@@ -22,6 +22,7 @@ export interface WorkerEnv {
   /** Optional non-secret runtime overrides */
   APP_ENV?: string;
   PAYPERASK_MODE?: string;
+  GEMINI_MODEL?: string;
   SOLANA_NETWORK?: string;
   QUESTION_PRICE_USDC?: string;
   X402_FACILITATOR_URL?: string;
@@ -55,6 +56,7 @@ export interface IntegrationReadiness {
   enabled: boolean;
   provider: string;
   mode: ProviderSelectionMode;
+  model?: string;
 }
 
 export interface HealthApiResponse {
@@ -76,6 +78,8 @@ export interface PublicConfigApiResponse {
   application: string;
   mode: RuntimeExecutionMode;
   liveModeAvailable: boolean;
+  liveGeminiAvailable: boolean;
+  geminiModel: string;
   payment: {
     amountUsdc: number;
     amountAtomicUnits: string;
@@ -91,15 +95,18 @@ export interface PublicConfigApiResponse {
   limits: {
     minQuestionLength: number;
     maxQuestionLength: number;
+    maxOutputTokens: number;
     maxRequestBodyBytes: number;
     requestTimeoutMs: number;
     rateLimitPerMinute: number;
+    liveGeminiRateLimitPerMinute: number;
   };
   voices: VoiceProfile[];
   features: {
     demoSimulation: boolean;
     livePaymentsEnabled: boolean;
     liveGeminiEnabled: boolean;
+    liveGeminiDevBridgeEnabled: boolean;
     liveElevenLabsEnabled: boolean;
     voiceRegenerationFree: boolean;
     mainnetEnabled: boolean;
@@ -170,7 +177,7 @@ export interface ServerAIAnswerOutput {
   latencyMs: number;
   createdAt: string;
   mode: RuntimeExecutionMode;
-  simulatedNotice?: string;
+  simulatedNotice: string;
 }
 
 export interface ServerVoiceSynthesisOutput {

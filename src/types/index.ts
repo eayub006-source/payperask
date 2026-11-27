@@ -117,6 +117,7 @@ export interface PlaybackSettings {
 
 export interface AppSettings {
   runtimeMode: RuntimeMode;
+  aiProviderMode: RuntimeMode;
   network: SolanaNetwork;
   defaultVoiceId: string;
   preferredWallet: WalletProviderName;

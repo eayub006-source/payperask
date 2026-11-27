@@ -4,6 +4,7 @@ import {
 } from '../providers/elevenLabsProvider';
 import {
   DemoServerAIAnswerProvider,
+  type GenAIContentGenerator,
   GeminiAnswerProvider,
 } from '../providers/geminiProvider';
 import {
@@ -22,7 +23,10 @@ import type {
   VoiceSynthesisService,
 } from './interfaces';
 
+export type ProviderTargetProfile = 'demo' | 'gemini_dev_bridge' | 'live_strict';
+
 export interface BackendProviderRegistry {
+  readonly profile: ProviderTargetProfile;
   readonly runtimeConfig: ResolvedWorkerRuntimeConfig;
   readonly ai: AIAnswerService;
   readonly voice: VoiceSynthesisService;
@@ -31,45 +35,65 @@ export interface BackendProviderRegistry {
 
 /**
  * Explicit backend provider selector.
- * Never mixes simulated providers with live providers silently:
- * - When `mode === 'DEMO'`, selects explicit `DemoServer*Provider` implementations.
- * - When `PAYPERASK_MODE=LIVE` is requested (or `forceLiveTarget` is passed), selects the
- *   prepared real provider classes (`GeminiAnswerProvider`, `ElevenLabsVoiceProvider`,
- *   `SolanaX402PaymentProvider`), which fail closed in Phase 2A rather than faking live output.
+ * Supports three strictly separated execution profiles:
+ * 1. `demo`: Simulated server-side DEMO providers (`DemoServer*Provider`).
+ * 2. `gemini_dev_bridge`: Controlled Phase 2B integration bridge — pairs `DemoServerX402PaymentProvider`
+ *    (explicit `DEMO` payment verification, 0.00 real USDC claimed) with the real `GeminiAnswerProvider`
+ *    (`GEMINI_API_KEY`) and `DemoServerVoiceProvider`. Requires an explicit opt-in header AND valid
+ *    DEMO `X-PAYMENT` authorization so unauthenticated/unverified calls still receive `402`.
+ * 3. `live_strict`: Full production x402 V2 payment + Gemini + ElevenLabs target. Since real x402
+ *    facilitator settlement is not yet enabled in Phase 2B, `SolanaX402PaymentProvider` fails closed (`503`).
  */
 export function createBackendProviderRegistry(
   env: WorkerEnv,
   requestUrl: URL,
-  options?: { preferLiveTargets?: boolean }
+  options?: {
+    profile?: ProviderTargetProfile;
+    preferLiveTargets?: boolean;
+    geminiClientOverride?: GenAIContentGenerator;
+  }
 ): BackendProviderRegistry {
   const runtimeConfig = resolveWorkerRuntimeConfig(env, requestUrl);
-  const useLiveTargets =
-    options?.preferLiveTargets === true ||
-    env.PAYPERASK_MODE?.trim().toUpperCase() === 'LIVE' ||
-    runtimeConfig.mode === 'LIVE';
 
-  const ai: AIAnswerService = useLiveTargets
-    ? new GeminiAnswerProvider({ apiKey: env.GEMINI_API_KEY })
-    : new DemoServerAIAnswerProvider();
+  let profile: ProviderTargetProfile;
+  if (options?.profile) {
+    profile = options.profile;
+  } else if (options?.preferLiveTargets === false) {
+    profile = 'demo';
+  } else {
+    profile = 'live_strict';
+  }
 
-  const voice: VoiceSynthesisService = useLiveTargets
-    ? new ElevenLabsVoiceProvider({ apiKey: env.ELEVENLABS_API_KEY })
-    : new DemoServerVoiceProvider();
+  const ai: AIAnswerService =
+    profile === 'live_strict' || profile === 'gemini_dev_bridge'
+      ? new GeminiAnswerProvider({
+          apiKey: env.GEMINI_API_KEY,
+          model: runtimeConfig.geminiModel,
+          clientOverride: options?.geminiClientOverride,
+        })
+      : new DemoServerAIAnswerProvider();
 
-  const payments: PaymentProcessingService = useLiveTargets
-    ? new SolanaX402PaymentProvider({
-        cluster: runtimeConfig.cluster,
-        amountUsdc: runtimeConfig.questionPriceUsdc,
-        recipientTokenAccount:
-          env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT ?? env.X402_RECIPIENT_WALLET,
-        facilitatorUrl: env.X402_FACILITATOR_URL,
-      })
-    : new DemoServerX402PaymentProvider({
-        cluster: runtimeConfig.cluster,
-        amountUsdc: runtimeConfig.questionPriceUsdc,
-      });
+  const voice: VoiceSynthesisService =
+    profile === 'live_strict'
+      ? new ElevenLabsVoiceProvider({ apiKey: env.ELEVENLABS_API_KEY })
+      : new DemoServerVoiceProvider();
+
+  const payments: PaymentProcessingService =
+    profile === 'live_strict'
+      ? new SolanaX402PaymentProvider({
+          cluster: runtimeConfig.cluster,
+          amountUsdc: runtimeConfig.questionPriceUsdc,
+          recipientTokenAccount:
+            env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT ?? env.X402_RECIPIENT_WALLET,
+          facilitatorUrl: env.X402_FACILITATOR_URL,
+        })
+      : new DemoServerX402PaymentProvider({
+          cluster: runtimeConfig.cluster,
+          amountUsdc: runtimeConfig.questionPriceUsdc,
+        });
 
   return {
+    profile,
     runtimeConfig,
     ai,
     voice,

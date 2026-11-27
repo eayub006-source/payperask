@@ -5,7 +5,7 @@ import { AnswerPanel } from '../components/chat/AnswerPanel';
 import { QuestionComposer } from '../components/chat/QuestionComposer';
 import { PaymentStatusCard } from '../components/payment/PaymentStatusCard';
 import { useApp } from '../hooks/useAppContext';
-import { services } from '../services';
+import { selectAIAnswerService, services } from '../services';
 import {
   AIAnswerResult,
   PaymentAuthorizationResult,
@@ -33,6 +33,7 @@ export const Workspace: React.FC = () => {
     transactions,
     connectWallet,
     deductDemoBalance,
+    updateAiProviderMode,
     addTransaction,
   } = useApp();
 
@@ -113,8 +114,12 @@ export const Workspace: React.FC = () => {
       setValidationError('Enter a question or use the simulated voice input first.');
       return;
     }
-    if (trimmed.length < 8) {
+      if (trimmed.length < 8) {
       setValidationError('Please enter a more specific question (minimum 8 characters).');
+      return;
+    }
+    if (trimmed.length > 1000) {
+      setValidationError('Please keep your question within 1,000 characters.');
       return;
     }
 
@@ -196,12 +201,13 @@ export const Workspace: React.FC = () => {
 
       const authResult = await authPromise;
       setAuthorization(authResult);
-      deductDemoBalance(authResult.amountUsdc);
 
       setPhase('generating_answer');
-      const generatedAnswer = await services.ai.generateAnswer({
+      const activeAiService = selectAIAnswerService(settings.aiProviderMode);
+      const generatedAnswer = await activeAiService.generateAnswer({
         question: question.trim(),
         paymentProof: authResult,
+        voiceId: selectedVoiceId,
         signal: controller.signal,
       });
       setAnswer(generatedAnswer);
@@ -214,6 +220,9 @@ export const Workspace: React.FC = () => {
         signal: controller.signal,
       });
       setVoiceResult(synthesizedVoice);
+
+      // Deduct simulated demo balance only after answer + voice complete cleanly
+      deductDemoBalance(authResult.amountUsdc);
 
       addTransaction({
         id: generateDemoId('demo_tx'),
@@ -229,6 +238,7 @@ export const Workspace: React.FC = () => {
         voiceId: synthesizedVoice.voiceId,
         voiceName: synthesizedVoice.voiceName,
         durationSeconds: synthesizedVoice.durationSeconds,
+        // Payment settlement remains strictly DEMO in Phase 2B
         mode: 'DEMO',
       });
 
@@ -315,10 +325,57 @@ export const Workspace: React.FC = () => {
           </div>
 
           <p className="max-w-sm text-xs leading-relaxed text-ink-secondary">
-            Simulated x402 V2 settlement, Gemini briefing synthesis, and ElevenLabs voice
-            mastering. Press <kbd className="border border-border px-1 font-mono text-[10px]">⌘K</kbd>{' '}
-            anytime for Quick Ask.
+            {settings.aiProviderMode === 'LIVE'
+              ? 'LIVE Google Gemini AI active via Cloudflare Worker secret. x402 payment & voice remain simulated in DEMO mode.'
+              : 'Simulated x402 V2 settlement, Gemini briefing synthesis, and ElevenLabs voice mastering.'}{' '}
+            Press <kbd className="border border-border px-1 font-mono text-[10px]">⌘K</kbd> anytime
+            for Quick Ask.
           </p>
+        </div>
+
+        {/* Explicit DEMO vs LIVE Gemini AI Engine Selector */}
+        <div className="mt-5 flex flex-col justify-between gap-3 border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center">
+          <div className="space-y-0.5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+              AI SYNTHESIS ENGINE // EXPLICIT SELECTION
+            </p>
+            <p className="text-xs text-ink-secondary">
+              {settings.aiProviderMode === 'LIVE'
+                ? 'Genuine server-side Google Gemini responses active. Payment remains simulated (0.00 real USDC charged).'
+                : 'Local deterministic DEMO responses active. Switch to LIVE Gemini to query the real backend model.'}
+            </p>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Select AI synthesis engine"
+            className="inline-flex shrink-0 border border-border bg-canvas p-0.5 font-mono text-[11px]"
+          >
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => updateAiProviderMode('DEMO')}
+              className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
+                settings.aiProviderMode === 'DEMO'
+                  ? 'bg-canvas-elevated font-semibold text-signal-amber border border-border-strong'
+                  : 'text-ink-muted hover:text-ink-primary'
+              }`}
+            >
+              DEMO AI
+            </button>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => updateAiProviderMode('LIVE')}
+              className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
+                settings.aiProviderMode === 'LIVE'
+                  ? 'bg-accent font-semibold text-canvas'
+                  : 'text-ink-muted hover:text-ink-primary'
+              }`}
+            >
+              LIVE Gemini
+            </button>
+          </div>
         </div>
 
         {/* Usage Telemetry Bar */}
@@ -369,6 +426,7 @@ export const Workspace: React.FC = () => {
       <div className="mt-8 space-y-8">
         <PaymentStatusCard
           phase={phase}
+          aiMode={settings.aiProviderMode}
           question={question.trim()}
           quote={quote}
           authorization={authorization}
