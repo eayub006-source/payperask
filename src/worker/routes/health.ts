@@ -1,9 +1,11 @@
+import type { FacilitatorClient } from '@x402/core/http';
 import { enforceRateLimit } from '../middleware/rateLimit';
 import { verifyAvailableElevenLabsVoices } from '../providers/elevenLabsProvider';
 import {
   type GenAIModelsLister,
   verifyAvailableGeminiModels,
 } from '../providers/geminiProvider';
+import { probeX402FacilitatorCapabilities } from '../providers/solanaX402Provider';
 import type { HealthApiResponse, RequestContext, WorkerEnv } from '../types';
 import { APPLICATION_NAME, APPLICATION_VERSION } from '../utils/constants';
 import { resolveWorkerRuntimeConfig } from '../utils/envConfig';
@@ -16,6 +18,7 @@ export async function handleHealthGet(
   options?: {
     modelsListerOverride?: GenAIModelsLister;
     elevenLabsFetchOverride?: typeof fetch;
+    facilitatorClientOverride?: FacilitatorClient;
   }
 ): Promise<Response> {
   const runtime = resolveWorkerRuntimeConfig(env, ctx.url);
@@ -28,9 +31,17 @@ export async function handleHealthGet(
   const testVoicesParam = ctx.url.searchParams.get('testVoices')?.trim().toLowerCase();
   const shouldTestVoiceSynthesis = testVoicesParam === '1' || testVoicesParam === 'true';
 
+  const verifyFacilitatorParam = ctx.url.searchParams
+    .get('verifyFacilitator')
+    ?.trim()
+    .toLowerCase();
+  const shouldVerifyFacilitator =
+    verifyFacilitatorParam === '1' || verifyFacilitatorParam === 'true';
+
   let mergedHeaders = { ...rateHeaders };
   let geminiIntegration = runtime.integrations.gemini;
   let elevenLabsIntegration = runtime.integrations.elevenlabs;
+  let x402Integration = runtime.integrations.x402Solana;
 
   if (shouldVerifyModels) {
     const liveRate = enforceRateLimit(ctx.clientIp, 'gemini_live', ctx.startedAtMs);
@@ -73,6 +84,19 @@ export async function handleHealthGet(
     };
   }
 
+  if (shouldVerifyFacilitator) {
+    const facilitatorVerification = await probeX402FacilitatorCapabilities({
+      facilitatorUrl: runtime.facilitatorUrl,
+      facilitatorApiKey: env.X402_FACILITATOR_API_KEY,
+      network: runtime.caip2NetworkId,
+      facilitatorClientOverride: options?.facilitatorClientOverride,
+    });
+    x402Integration = {
+      ...x402Integration,
+      facilitatorVerification,
+    };
+  }
+
   const payload: HealthApiResponse = {
     application: APPLICATION_NAME,
     version: APPLICATION_VERSION,
@@ -82,7 +106,7 @@ export async function handleHealthGet(
     subsystemModes: {
       gemini: runtime.liveGeminiAvailable ? 'LIVE' : 'DEMO',
       elevenlabs: runtime.liveElevenLabsAvailable ? 'LIVE' : 'DEMO',
-      payments: 'DEMO',
+      payments: runtime.liveSettlementEnabled ? 'LIVE' : 'DEMO',
     },
     timestamp: new Date().toISOString(),
     requestId: ctx.requestId,
@@ -90,6 +114,7 @@ export async function handleHealthGet(
       ...runtime.integrations,
       gemini: geminiIntegration,
       elevenlabs: elevenLabsIntegration,
+      x402Solana: x402Integration,
     },
   };
 

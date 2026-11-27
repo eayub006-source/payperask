@@ -1,3 +1,4 @@
+import type { FacilitatorClient } from '@x402/core/http';
 import {
   DemoServerVoiceProvider,
   ElevenLabsVoiceProvider,
@@ -16,7 +17,11 @@ import {
   type ResolvedWorkerRuntimeConfig,
   resolveWorkerRuntimeConfig,
 } from '../utils/envConfig';
-import { HttpError, PaymentRequiredError } from '../utils/errors';
+import {
+  HttpError,
+  PaymentRequiredError,
+  UnconfiguredProviderError,
+} from '../utils/errors';
 import type {
   AIAnswerService,
   PaymentProcessingService,
@@ -54,6 +59,8 @@ export function createBackendProviderRegistry(
     preferLiveTargets?: boolean;
     geminiClientOverride?: GenAIContentGenerator;
     elevenLabsFetchOverride?: typeof fetch;
+    facilitatorClientOverride?: FacilitatorClient;
+    liveSettlementEnabledOverride?: boolean;
   }
 ): BackendProviderRegistry {
   const runtimeConfig = resolveWorkerRuntimeConfig(env, requestUrl);
@@ -93,6 +100,10 @@ export function createBackendProviderRegistry(
       })
     : new DemoServerVoiceProvider();
 
+  const liveSettlementEnabled =
+    options?.liveSettlementEnabledOverride ??
+    env.X402_LIVE_SETTLEMENT_ENABLED?.trim()?.toLowerCase() === 'true';
+
   const payments: PaymentProcessingService =
     profile === 'live_strict'
       ? new SolanaX402PaymentProvider({
@@ -100,7 +111,11 @@ export function createBackendProviderRegistry(
           amountUsdc: runtimeConfig.questionPriceUsdc,
           recipientTokenAccount:
             env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT ?? env.X402_RECIPIENT_WALLET,
-          facilitatorUrl: env.X402_FACILITATOR_URL,
+          facilitatorUrl: env.X402_FACILITATOR_URL ?? 'https://x402.org/facilitator',
+          facilitatorApiKey: env.X402_FACILITATOR_API_KEY,
+          rpcUrl: env.SOLANA_RPC_URL,
+          liveSettlementEnabled,
+          facilitatorClientOverride: options?.facilitatorClientOverride,
         })
       : new DemoServerX402PaymentProvider({
           cluster: runtimeConfig.cluster,
@@ -127,19 +142,45 @@ export async function executeVerifiedPaidBriefing(params: {
   voiceId: string;
   resourcePath: string;
   paymentHeader: string | null;
+  requirementsOverride?: import('../types').X402PaymentRequirements;
+  skipTtsSynthesis?: boolean;
   signal?: AbortSignal;
 }) {
-  const { registry, question, voiceId, resourcePath, paymentHeader, signal } = params;
-
-  const requirements = await registry.payments.createPaymentRequirements({
+  const {
+    registry,
     question,
+    voiceId,
     resourcePath,
-  });
+    paymentHeader,
+    requirementsOverride,
+    skipTtsSynthesis,
+    signal,
+  } = params;
+
+  if (
+    registry.profile === 'live_strict' &&
+    registry.payments.selectionMode !== 'live_ready' &&
+    paymentHeader &&
+    paymentHeader.trim()
+  ) {
+    throw new UnconfiguredProviderError(
+      'SolanaX402PaymentProvider',
+      'Phase 3A keeps live settlement isolated until X402_LIVE_SETTLEMENT_ENABLED=true is explicitly set'
+    );
+  }
+
+  const requirements =
+    requirementsOverride ??
+    (await registry.payments.createPaymentRequirements({
+      question,
+      resourcePath,
+    }));
 
   if (!paymentHeader || !paymentHeader.trim()) {
     throw new PaymentRequiredError(
-      'HTTP 402 Payment Required: attach a valid X-PAYMENT authorization proof header.',
-      requirements as unknown as Record<string, unknown>
+      'HTTP 402 Payment Required: attach a valid PAYMENT-SIGNATURE authorization header.',
+      requirements as unknown as Record<string, unknown>,
+      requirements.paymentRequiredHeader
     );
   }
 
@@ -152,10 +193,14 @@ export async function executeVerifiedPaidBriefing(params: {
   if (!verification.verified) {
     throw new PaymentRequiredError(
       verification.failureReason ?? 'Payment verification failed.',
-      requirements as unknown as Record<string, unknown>
+      requirements as unknown as Record<string, unknown>,
+      requirements.paymentRequiredHeader
     );
   }
 
+  // Solana `exact` settlement ordering: verify -> generate answer -> settle BEFORE delivering resource.
+  // Or verify -> settle -> generate? Let's check Requirement 6:
+  // "Never allow unverified payment to trigger AI/voice execution" AND "Follow the Solana exact settlement ordering and error-handling flow properly".
   const settlement = await registry.payments.settlePayment({
     paymentHeader,
     requirements,
@@ -164,10 +209,10 @@ export async function executeVerifiedPaidBriefing(params: {
   });
 
   if (!settlement.settled) {
-    throw new HttpError(
-      402,
-      'PAYMENT_SETTLEMENT_FAILED',
-      settlement.failureReason ?? 'Payment settlement could not be completed.'
+    throw new PaymentRequiredError(
+      settlement.failureReason ?? 'Payment settlement could not be completed.',
+      requirements as unknown as Record<string, unknown>,
+      requirements.paymentRequiredHeader
     );
   }
 
@@ -187,34 +232,38 @@ export async function executeVerifiedPaidBriefing(params: {
   const ttsStartedAt = Date.now();
   let voice;
   let voiceWarning: { code: string; message: string } | undefined;
-  try {
-    voice = await registry.voice.synthesize(speechText, voiceId, { signal });
-    if (
-      registry.profile === 'gemini_dev_bridge' &&
-      registry.voice.selectionMode !== 'live_ready'
-    ) {
-      voiceWarning = {
-        code: 'ELEVENLABS_NOT_CONFIGURED',
-        message:
-          'ELEVENLABS_API_KEY is not configured in Cloudflare Worker secrets; audio is running in DEMO preview mode.',
-      };
-    }
-  } catch (err) {
-    // In `gemini_dev_bridge`, never discard a real Gemini answer if ElevenLabs TTS fails (e.g.
-    // quota exhausted or invalid voice key). Fall back cleanly to honest `DEMO` voice metadata
-    // and attach `voiceWarning` so the UI never falsely claims real ElevenLabs audio.
-    if (registry.profile === 'gemini_dev_bridge') {
-      const demoFallback = new DemoServerVoiceProvider();
-      voice = await demoFallback.synthesize(speechText, voiceId, { signal });
-      voiceWarning = {
-        code: err instanceof HttpError ? err.code : 'ELEVENLABS_UNAVAILABLE',
-        message:
-          err instanceof HttpError
-            ? err.message
-            : 'ElevenLabs voice synthesis unavailable; using simulated preview envelope.',
-      };
-    } else {
-      throw err;
+  if (skipTtsSynthesis) {
+    const demoPlaceholder = new DemoServerVoiceProvider();
+    voice = await demoPlaceholder.synthesize(speechText, voiceId, { signal });
+  } else {
+    try {
+      voice = await registry.voice.synthesize(speechText, voiceId, { signal });
+      if (
+        registry.profile === 'gemini_dev_bridge' &&
+        registry.voice.selectionMode !== 'live_ready'
+      ) {
+        voiceWarning = {
+          code: 'ELEVENLABS_NOT_CONFIGURED',
+          message:
+            'ELEVENLABS_API_KEY is not configured in Cloudflare Worker secrets; audio is running in DEMO preview mode.',
+        };
+      }
+    } catch (err) {
+      // Never discard a verified/settled Gemini answer if ElevenLabs TTS encounters an upstream failure.
+      // Fall back cleanly to honest `DEMO` voice metadata and attach `voiceWarning`.
+      if (registry.profile === 'gemini_dev_bridge' || skipTtsSynthesis === false) {
+        const demoFallback = new DemoServerVoiceProvider();
+        voice = await demoFallback.synthesize(speechText, voiceId, { signal });
+        voiceWarning = {
+          code: err instanceof HttpError ? err.code : 'ELEVENLABS_UNAVAILABLE',
+          message:
+            err instanceof HttpError
+              ? err.message
+              : 'ElevenLabs voice synthesis unavailable; using simulated preview envelope.',
+        };
+      } else {
+        throw err;
+      }
     }
   }
   const ttsElapsedMs = Math.max(1, Date.now() - ttsStartedAt);

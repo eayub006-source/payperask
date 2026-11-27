@@ -7,6 +7,10 @@ import {
   BackendConnectivityState,
   probeBackendFoundation,
 } from '../services/api/backendClient';
+import {
+  fetchX402SupportedCapabilities,
+  type X402FacilitatorSupportedSummary,
+} from '../services/payments/x402ClientService';
 import { PlaybackSettings, WalletProviderName } from '../types';
 import { formatNetworkLabel, formatUsdc, truncateAddress } from '../utils/format';
 
@@ -24,10 +28,15 @@ export const Settings: React.FC = () => {
   const {
     settings,
     wallet,
+    phantomAvailable,
     connectWallet,
+    connectRealPhantomWallet,
+    refreshDevnetBalances,
     disconnectWallet,
     resetDemoBalance,
     updateAiProviderMode,
+    updateWalletAdapterMode,
+    updatePaymentRailMode,
     updateNetwork,
     updateDefaultVoice,
     updatePreferredWallet,
@@ -38,6 +47,10 @@ export const Settings: React.FC = () => {
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [backendStatus, setBackendStatus] = useState<BackendConnectivityState | null>(null);
   const [probingBackend, setProbingBackend] = useState(false);
+  const [facilitatorStatus, setFacilitatorStatus] =
+    useState<X402FacilitatorSupportedSummary | null>(null);
+  const [probingFacilitator, setProbingFacilitator] = useState(false);
+  const [walletActionError, setWalletActionError] = useState<string | null>(null);
   const {
     loadingVoiceId,
     playingVoiceId,
@@ -55,11 +68,28 @@ export const Settings: React.FC = () => {
     setProbingBackend(false);
   };
 
+  const verifyFacilitatorLive = async () => {
+    setProbingFacilitator(true);
+    try {
+      const cap = await fetchX402SupportedCapabilities();
+      setFacilitatorStatus(cap);
+    } catch {
+      setFacilitatorStatus(null);
+    } finally {
+      setProbingFacilitator(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     probeBackendFoundation().then((snapshot) => {
       if (active) setBackendStatus(snapshot);
     });
+    fetchX402SupportedCapabilities()
+      .then((cap) => {
+        if (active) setFacilitatorStatus(cap);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -278,15 +308,80 @@ export const Settings: React.FC = () => {
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
-                  02 // WALLET & SETTLEMENT RAIL
+                  02 // PHANTOM DEVNET WALLET &amp; x402 V2 RAIL
                 </p>
-                <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-signal-amber">
-                  SIMULATED ADAPTER
+                <span
+                  className={`border px-2 py-0.5 font-mono text-[10px] ${
+                    wallet.mode === 'LIVE'
+                      ? 'border-accent/50 bg-accent-muted text-accent'
+                      : 'border-border text-signal-amber'
+                  }`}
+                >
+                  {wallet.mode === 'LIVE' ? 'PHANTOM WALLET STANDARD · DEVNET' : 'DEMO ADAPTER'}
                 </span>
               </div>
               <h2 className="mt-1 font-display text-lg font-semibold text-ink-primary">
-                Solana Wallet Connection
+                Solana Devnet Wallet &amp; Facilitator Capabilities
               </h2>
+              <p className="mt-1 text-xs text-ink-secondary">
+                Connect Phantom on Solana Devnet (<code className="font-mono">solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1</code>)
+                or keep the deterministic DEMO wallet active. Seed phrases and private keys are never
+                requested or stored.
+              </p>
+            </div>
+
+            {/* Adapter Mode Switcher */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setWalletActionError(null);
+                  updateWalletAdapterMode('DEMO');
+                  notifySaved('Wallet & payment rail set to DEMO');
+                }}
+                className={`border p-3.5 text-left transition-colors ${
+                  settings.walletAdapterMode !== 'PHANTOM_DEVNET'
+                    ? 'border-accent bg-accent-muted'
+                    : 'border-border bg-canvas hover:border-border-strong'
+                }`}
+              >
+                <div className="flex items-center justify-between font-mono text-xs">
+                  <span className="font-semibold text-ink-primary">DEMO Wallet &amp; Pay</span>
+                  <span className="text-[10px] text-signal-amber">
+                    {settings.walletAdapterMode !== 'PHANTOM_DEVNET' ? 'ACTIVE' : 'SELECT'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  Simulated 25.00 USDC Devnet wallet for instant local x402 testing.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setWalletActionError(null);
+                  updateWalletAdapterMode('PHANTOM_DEVNET');
+                  updatePaymentRailMode('LIVE');
+                  notifySaved('Phantom Devnet + x402 V2 quote mode selected');
+                }}
+                className={`border p-3.5 text-left transition-colors ${
+                  settings.walletAdapterMode === 'PHANTOM_DEVNET'
+                    ? 'border-accent bg-accent-muted'
+                    : 'border-border bg-canvas hover:border-border-strong'
+                }`}
+              >
+                <div className="flex items-center justify-between font-mono text-xs">
+                  <span className="font-semibold text-ink-primary">
+                    Phantom · Solana Devnet (x402 V2)
+                  </span>
+                  <span className="text-[10px] text-accent">
+                    {phantomAvailable ? 'EXTENSION DETECTED' : 'NOT INSTALLED'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  Real Phantom connection, genesis-verified RPC, and SPL USDC balance check.
+                </p>
+              </button>
             </div>
 
             <div className="flex flex-col justify-between gap-4 border border-border-subtle bg-canvas p-4 sm:flex-row sm:items-center">
@@ -294,14 +389,27 @@ export const Settings: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 font-display text-sm font-semibold text-ink-primary">
                     <span className="h-2 w-2 bg-accent" />
-                    <span>{wallet.providerName} Connected (Demo)</span>
+                    <span>
+                      {wallet.providerName} Connected ({wallet.mode === 'LIVE' ? 'Solana Devnet' : 'Demo'})
+                    </span>
                   </div>
                   <p className="font-mono text-xs text-ink-secondary">
-                    {truncateAddress(wallet.address, 8, 8)} · Balance:{' '}
-                    <span className="text-accent">{formatUsdc(wallet.usdcBalance)}</span>
+                    {truncateAddress(wallet.address, 8, 8)} · USDC (SPL):{' '}
+                    <span className="text-accent font-semibold">
+                      {formatUsdc(wallet.usdcBalance)}
+                    </span>
+                    {wallet.mode === 'LIVE' && typeof wallet.solBalance === 'number' && (
+                      <>
+                        {' '}
+                        · Native SOL:{' '}
+                        <span className="text-ink-primary">{wallet.solBalance.toFixed(4)} SOL</span>
+                      </>
+                    )}
                   </p>
                   <p className="font-mono text-[11px] text-ink-muted">
                     Rail: {formatNetworkLabel(wallet.network)}
+                    {wallet.mode === 'LIVE' &&
+                      ` · Genesis: ${wallet.genesisVerified ? 'EtWTRABZ...rZBG Verified' : 'Pending'}`}
                   </p>
                 </div>
               ) : (
@@ -310,7 +418,11 @@ export const Settings: React.FC = () => {
                     No Solana wallet connected
                   </p>
                   <p className="text-xs text-ink-muted">
-                    Connect a simulated Devnet wallet to test 0.20 USDC x402 authorizations.
+                    {settings.walletAdapterMode === 'PHANTOM_DEVNET'
+                      ? phantomAvailable
+                        ? 'Connect Phantom Wallet on Solana Devnet to inspect real SPL USDC & SOL balances.'
+                        : 'Phantom extension not detected in this browser. Install Phantom or switch back to DEMO Wallet.'
+                      : 'Connect a simulated Devnet wallet to test 0.20 USDC x402 authorizations.'}
                   </p>
                 </div>
               )}
@@ -318,17 +430,31 @@ export const Settings: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 {wallet.connected ? (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetDemoBalance();
-                        notifySaved('Demo balance reset to 25.00 USDC');
-                      }}
-                      className="inline-flex items-center gap-1.5 border border-border bg-canvas-elevated px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-ink-secondary hover:border-accent hover:text-ink-primary"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      Reset Balance
-                    </button>
+                    {wallet.mode === 'LIVE' ? (
+                      <button
+                        type="button"
+                        disabled={wallet.balanceLoading}
+                        onClick={() => void refreshDevnetBalances()}
+                        className="inline-flex items-center gap-1.5 border border-border bg-canvas-elevated px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-ink-secondary hover:border-accent hover:text-ink-primary disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${wallet.balanceLoading ? 'animate-spin' : ''}`}
+                        />
+                        Refresh RPC
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetDemoBalance();
+                          notifySaved('Demo balance reset to 25.00 USDC');
+                        }}
+                        className="inline-flex items-center gap-1.5 border border-border bg-canvas-elevated px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-ink-secondary hover:border-accent hover:text-ink-primary"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Reset Balance
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={disconnectWallet}
@@ -337,6 +463,25 @@ export const Settings: React.FC = () => {
                       Disconnect
                     </button>
                   </>
+                ) : settings.walletAdapterMode === 'PHANTOM_DEVNET' ? (
+                  <button
+                    type="button"
+                    disabled={wallet.connecting}
+                    onClick={async () => {
+                      setWalletActionError(null);
+                      try {
+                        await connectRealPhantomWallet();
+                        notifySaved('Phantom connected on Solana Devnet');
+                      } catch (err) {
+                        setWalletActionError(
+                          err instanceof Error ? err.message : 'Phantom connection failed.'
+                        );
+                      }
+                    }}
+                    className="bg-accent px-4 py-2 font-display text-xs font-semibold uppercase tracking-wider text-canvas hover:bg-accent-hover disabled:opacity-60"
+                  >
+                    {wallet.connecting ? 'Connecting Phantom...' : 'Connect Phantom (Devnet)'}
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -349,31 +494,97 @@ export const Settings: React.FC = () => {
               </div>
             </div>
 
-            {/* Preferred Adapter */}
-            <div>
-              <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                Preferred Adapter
-              </label>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {WALLET_PROVIDERS.map((provider) => (
-                  <button
-                    key={provider}
-                    type="button"
-                    onClick={() => {
-                      updatePreferredWallet(provider);
-                      notifySaved(`Preferred adapter set to ${provider}`);
-                    }}
-                    className={`border px-4 py-2 font-mono text-xs transition-colors ${
-                      settings.preferredWallet === provider
-                        ? 'border-accent bg-accent-muted text-accent font-semibold'
-                        : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink-primary'
-                    }`}
-                  >
-                    {provider}
-                  </button>
-                ))}
+            {(walletActionError || wallet.lastError) && (
+              <div className="border border-signal-crimson/40 bg-signal-crimson/10 p-3 font-mono text-xs text-signal-crimson">
+                {walletActionError ?? wallet.lastError}
               </div>
+            )}
+
+            {/* Live x402 V2 Facilitator Capability Verification Card */}
+            <div className="border border-border-subtle bg-canvas p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                  x402 V2 FACILITATOR CAPABILITY CHECK (/api/x402/supported)
+                </span>
+                <button
+                  type="button"
+                  disabled={probingFacilitator}
+                  onClick={() => void verifyFacilitatorLive()}
+                  className="inline-flex items-center gap-1 border border-border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-secondary hover:border-accent hover:text-ink-primary disabled:opacity-50"
+                >
+                  {probingFacilitator ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  Verify /supported
+                </button>
+              </div>
+              {facilitatorStatus ? (
+                <div className="grid gap-2 font-mono text-[11px] sm:grid-cols-2">
+                  <div>
+                    <span className="text-ink-muted">Protocol / Scheme:</span>{' '}
+                    <span className="text-accent">
+                      x402 V2 · {facilitatorStatus.supportsExactDevnet ? 'exact (Verified)' : 'Unsupported'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted">CAIP-2 Network:</span>{' '}
+                    <span className="text-ink-primary">
+                      {truncateAddress(facilitatorStatus.network, 14, 6)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted">Verified USDC Mint:</span>{' '}
+                    <span className="text-ink-primary">
+                      {truncateAddress(facilitatorStatus.acceptedAsset, 8, 6)} (
+                      {facilitatorStatus.acceptedAssetDecimals} dec)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted">Fee Payer Sponsor:</span>{' '}
+                    <span className="text-ink-primary">
+                      {facilitatorStatus.feePayer
+                        ? truncateAddress(facilitatorStatus.feePayer, 8, 6)
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="font-mono text-[11px] text-ink-muted">
+                  Click Verify /supported when running with the Cloudflare Worker to inspect live
+                  facilitator capabilities.
+                </p>
+              )}
             </div>
+
+            {/* Preferred Demo Adapter */}
+            {settings.walletAdapterMode !== 'PHANTOM_DEVNET' && (
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                  Preferred Demo Adapter
+                </label>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {WALLET_PROVIDERS.map((provider) => (
+                    <button
+                      key={provider}
+                      type="button"
+                      onClick={() => {
+                        updatePreferredWallet(provider);
+                        notifySaved(`Preferred adapter set to ${provider}`);
+                      }}
+                      className={`border px-4 py-2 font-mono text-xs transition-colors ${
+                        settings.preferredWallet === provider
+                          ? 'border-accent bg-accent-muted text-accent font-semibold'
+                          : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink-primary'
+                      }`}
+                    >
+                      {provider}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Solana Network Selector */}
             <div className="border-t border-border-subtle pt-5">

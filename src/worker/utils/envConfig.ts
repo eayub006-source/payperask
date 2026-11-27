@@ -13,7 +13,10 @@ import {
   DEFAULT_GEMINI_API_VERSION,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_QUESTION_PRICE_USDC,
+  DEFAULT_SOLANA_DEVNET_RPC_URL,
+  DEFAULT_X402_FACILITATOR_URL,
   SOLANA_CAIP2_BY_CLUSTER,
+  SOLANA_DEVNET_GENESIS_HASH,
   SOLANA_DEVNET_USDC_MINT,
 } from './constants';
 
@@ -23,6 +26,8 @@ export interface ResolvedWorkerRuntimeConfig {
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
   liveElevenLabsAvailable: boolean;
+  liveX402SandboxAvailable: boolean;
+  liveSettlementEnabled: boolean;
   geminiModel: string;
   geminiModelExplicitlyPinned: boolean;
   geminiApiVersion: string;
@@ -32,6 +37,9 @@ export interface ResolvedWorkerRuntimeConfig {
   questionPriceUsdc: number;
   cluster: SolanaClusterSlug;
   caip2NetworkId: Caip2SolanaNetwork;
+  expectedGenesisHash: string;
+  solanaRpcUrl: string;
+  facilitatorUrl: string;
   usdcMintAddress: string;
   recipientConfigured: boolean;
   facilitatorConfigured: boolean;
@@ -80,12 +88,34 @@ export function resolveQuestionPriceUsdc(env: WorkerEnv): number {
 }
 
 export function resolveSolanaCluster(env: WorkerEnv): SolanaClusterSlug {
-  // Phase 2B locks settlement preparation to Solana Devnet for safety
+  // Phase 3A explicitly disallows Solana Mainnet and locks all x402 operations to Solana Devnet.
   const raw = env.SOLANA_NETWORK?.trim().toLowerCase();
   if (raw === 'solana-devnet' || !raw) {
     return 'solana-devnet';
   }
   return 'solana-devnet';
+}
+
+export function isMainnetMisconfigured(env: WorkerEnv): boolean {
+  const raw = env.SOLANA_NETWORK?.trim().toLowerCase();
+  if (!raw) return false;
+  return raw.includes('mainnet') || raw.includes('5eykt4usfv8p8njdtrepy1vzqkqzkvdp');
+}
+
+export function resolveSolanaRpcUrl(env: WorkerEnv): string {
+  const raw = env.SOLANA_RPC_URL?.trim();
+  if (raw && raw.startsWith('https://') && !raw.toLowerCase().includes('mainnet')) {
+    return raw;
+  }
+  return DEFAULT_SOLANA_DEVNET_RPC_URL;
+}
+
+export function resolveFacilitatorUrl(env: WorkerEnv): string {
+  const raw = env.X402_FACILITATOR_URL?.trim();
+  if (raw && raw.startsWith('https://')) {
+    return raw.replace(/\/+$/, '');
+  }
+  return DEFAULT_X402_FACILITATOR_URL;
 }
 
 export function hasExplicitGeminiModelOverride(env: WorkerEnv): boolean {
@@ -154,16 +184,25 @@ export function resolveWorkerRuntimeConfig(
   const recipientConfigured = hasNonEmptySecret(
     env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT ?? env.X402_RECIPIENT_WALLET
   );
-  const facilitatorConfigured = Boolean(
-    env.X402_FACILITATOR_URL && env.X402_FACILITATOR_URL.trim().startsWith('https://')
-  );
+  const facilitatorUrl = resolveFacilitatorUrl(env);
+  const solanaRpcUrl = resolveSolanaRpcUrl(env);
+  const facilitatorConfigured = Boolean(facilitatorUrl.startsWith('https://'));
+  const liveSettlementEnabled =
+    env.X402_LIVE_SETTLEMENT_ENABLED?.trim().toLowerCase() === 'true' &&
+    recipientConfigured &&
+    !isMainnetMisconfigured(env);
 
-  // Real Gemini AI and ElevenLabs TTS are available whenever their Worker secrets are configured.
-  // Real x402 payment settlement remains strictly DEMO in Phase 2C (0.00 real USDC charged).
+  // Real Gemini AI and ElevenLabs TTS remain available whenever their Worker secrets are configured.
+  // Phase 3A keeps default production runtime in DEMO mode unless X402_LIVE_SETTLEMENT_ENABLED=true
+  // and recipient configuration are explicitly present, while exposing the Devnet x402 V2 quote/review sandbox.
   const liveGeminiAvailable = geminiSecretPresent;
   const liveElevenLabsAvailable = elevenLabsSecretPresent;
-  const liveModeAvailable = false; // Full end-to-end LIVE payment settlement remains disabled in Phase 2C
-  const mode: RuntimeExecutionMode = 'DEMO';
+  const liveX402SandboxAvailable = !isMainnetMisconfigured(env);
+  const liveModeAvailable = liveSettlementEnabled;
+  const mode: RuntimeExecutionMode =
+    env.PAYPERASK_MODE?.trim().toUpperCase() === 'LIVE' && liveSettlementEnabled
+      ? 'LIVE'
+      : 'DEMO';
 
   return {
     environment,
@@ -171,6 +210,8 @@ export function resolveWorkerRuntimeConfig(
     liveModeAvailable,
     liveGeminiAvailable,
     liveElevenLabsAvailable,
+    liveX402SandboxAvailable,
+    liveSettlementEnabled,
     geminiModel,
     geminiModelExplicitlyPinned,
     geminiApiVersion,
@@ -180,6 +221,9 @@ export function resolveWorkerRuntimeConfig(
     questionPriceUsdc,
     cluster,
     caip2NetworkId,
+    expectedGenesisHash: SOLANA_DEVNET_GENESIS_HASH,
+    solanaRpcUrl,
+    facilitatorUrl,
     usdcMintAddress: SOLANA_DEVNET_USDC_MINT,
     recipientConfigured,
     facilitatorConfigured,
@@ -202,9 +246,13 @@ export function resolveWorkerRuntimeConfig(
       },
       x402Solana: {
         configured: recipientConfigured && facilitatorConfigured,
-        enabled: false,
-        provider: 'Solana x402 V2 (exact · Devnet USDC)',
-        mode: recipientConfigured && facilitatorConfigured ? 'live_unconfigured' : 'demo',
+        enabled: liveSettlementEnabled,
+        provider: 'Solana x402 V2 (@x402/core + @x402/svm · exact · Devnet USDC)',
+        mode: liveSettlementEnabled
+          ? 'live_ready'
+          : facilitatorConfigured
+            ? 'live_unconfigured'
+            : 'demo',
       },
     },
     voices: VOICE_PROFILES,

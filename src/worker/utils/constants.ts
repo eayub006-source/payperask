@@ -1,7 +1,7 @@
 import type { Caip2SolanaNetwork, SolanaClusterSlug } from '../types';
 
 export const APPLICATION_NAME = 'PayPerAsk';
-export const APPLICATION_VERSION = '0.4.1-phase2c1-elevenlabs-verified';
+export const APPLICATION_VERSION = '0.5.0-phase3a-solana-x402-v2';
 
 export const DEFAULT_QUESTION_PRICE_USDC = 0.2;
 export const USDC_DECIMALS = 6;
@@ -103,10 +103,32 @@ export const SOLANA_CAIP2_BY_CLUSTER: Record<SolanaClusterSlug, Caip2SolanaNetwo
 };
 
 /**
- * Official Circle SPL USDC Mint on Solana Devnet.
+ * Full 32-byte base58 genesis hashes returned by Solana RPC `getGenesisHash`.
+ * Per Solana x402 V2 specification, CAIP-2 truncates the genesis hash to 32 chars
+ * (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1`), whereas `getGenesisHash` returns the full 44-char digest.
+ */
+export const SOLANA_DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+export const SOLANA_MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+export const DEFAULT_SOLANA_DEVNET_RPC_URL = 'https://api.devnet.solana.com';
+export const DEFAULT_X402_FACILITATOR_URL = 'https://x402.org/facilitator';
+
+/**
+ * Standard HTTP transport header names for x402 V2 (`@x402/core/http`).
+ */
+export const X402_V2_HEADERS = {
+  PAYMENT_REQUIRED: 'PAYMENT-REQUIRED',
+  PAYMENT_SIGNATURE: 'PAYMENT-SIGNATURE',
+  PAYMENT_RESPONSE: 'PAYMENT-RESPONSE',
+} as const;
+
+/**
+ * Official Circle SPL USDC Mint on Solana Devnet (verified via `@x402/svm` `getDefaultAsset`
+ * and on-chain SPL Mint metadata: 6 decimals, SPL Token program `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`).
  */
 export const SOLANA_DEVNET_USDC_MINT = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
 export const DEMO_PLACEHOLDER_TREASURY = 'Pay402VaultDemo11111111111111111111111111111';
+/** Valid Devnet recipient owner address used for safe Phase 3A quote/signing previews when no vault env is set */
+export const DEVNET_SANDBOX_RECIPIENT_OWNER = 'CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5';
 
 export const SUPPORTED_WALLETS = ['Phantom', 'Solflare', 'Backpack'] as const;
 

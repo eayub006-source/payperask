@@ -11,6 +11,12 @@ import {
   services,
 } from '../services';
 import {
+  requestX402DevnetQuote,
+  signX402DevnetPaymentHeader,
+  submitSignedX402Ask,
+  type X402QuoteEnvelope,
+} from '../services/payments/x402ClientService';
+import {
   AIAnswerResult,
   PaymentAuthorizationResult,
   PaymentPhase,
@@ -36,8 +42,12 @@ export const Workspace: React.FC = () => {
     wallet,
     transactions,
     connectWallet,
+    connectRealPhantomWallet,
+    refreshDevnetBalances,
+    getActivePhantomSigner,
     deductDemoBalance,
     updateAiProviderMode,
+    updatePaymentRailMode,
     addTransaction,
   } = useApp();
 
@@ -50,6 +60,7 @@ export const Workspace: React.FC = () => {
 
   const [phase, setPhase] = useState<PaymentPhase>('idle');
   const [quote, setQuote] = useState<PaymentQuote | null>(null);
+  const [x402Envelope, setX402Envelope] = useState<X402QuoteEnvelope | null>(null);
   const [authorization, setAuthorization] = useState<PaymentAuthorizationResult | null>(null);
   const [answer, setAnswer] = useState<AIAnswerResult | null>(null);
   const [voiceResult, setVoiceResult] = useState<SynthesizedVoiceResult | null>(null);
@@ -88,7 +99,9 @@ export const Workspace: React.FC = () => {
   }, []);
 
   const usageInsights = useMemo(() => {
-    const settled = transactions.filter((t) => t.status === 'DEMO_COMPLETED');
+    const settled = transactions.filter(
+      (t) => t.status === 'DEMO_COMPLETED' || t.status === 'LIVE_COMPLETED'
+    );
     const totalSpend = settled.reduce((sum, item) => sum + item.amountUsdc, 0);
     const avgDuration =
       settled.length > 0
@@ -138,20 +151,47 @@ export const Workspace: React.FC = () => {
     setAnswer(null);
     setVoiceResult(null);
     setAuthorization(null);
+    setX402Envelope(null);
     setRequestingQuote(true);
 
-    try {
-      const nextQuote = await services.payments.requestQuote({
-        question: trimmed,
-        network: settings.network,
-        signal: controller.signal,
-      });
+    const isLivePaymentRail = settings.paymentRailMode === 'LIVE';
 
-      setQuote(nextQuote);
-      setPhase(wallet.connected ? 'review_required' : 'wallet_required');
+    try {
+      if (isLivePaymentRail) {
+        const envelope = await requestX402DevnetQuote({
+          question: trimmed,
+          signal: controller.signal,
+        });
+        setX402Envelope(envelope);
+        setQuote({
+          ...envelope.quote,
+          atomicAmount: envelope.atomicAmount,
+          caip2NetworkId: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+          assetMint: envelope.asset,
+          feePayer: envelope.feePayer,
+          recipientConfigured: envelope.recipientConfigured,
+          liveSettlementEnabled: envelope.liveSettlementEnabled,
+        });
+        setPhase(
+          wallet.connected && wallet.mode === 'LIVE' ? 'review_required' : 'wallet_required'
+        );
+      } else {
+        const nextQuote = await services.payments.requestQuote({
+          question: trimmed,
+          network: 'solana-devnet',
+          signal: controller.signal,
+        });
+
+        setQuote(nextQuote);
+        setPhase(wallet.connected ? 'review_required' : 'wallet_required');
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setErrorMessage('Could not prepare simulated payment quote. Please try again.');
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Could not prepare x402 V2 payment quote. Please try again.'
+      );
       setPhase('failed');
     } finally {
       setRequestingQuote(false);
@@ -159,12 +199,132 @@ export const Workspace: React.FC = () => {
   };
 
   const handleConnectFromReview = async () => {
-    await connectWallet();
-    setPhase('review_required');
+    try {
+      if (settings.paymentRailMode === 'LIVE') {
+        await connectRealPhantomWallet();
+      } else {
+        await connectWallet();
+      }
+      setPhase('review_required');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Wallet connection was cancelled or failed.'
+      );
+      setPhase('failed');
+    }
   };
 
   const handleAuthorizeAndExecute = async (overrideSimulateFailure?: boolean) => {
     if (!quote) return;
+
+    const isLivePayment = quote.mode === 'LIVE';
+
+    if (isLivePayment) {
+      let activeWallet = wallet;
+      if (!activeWallet.connected || !activeWallet.address || activeWallet.mode !== 'LIVE') {
+        activeWallet = await connectRealPhantomWallet();
+      }
+      const signer = getActivePhantomSigner();
+      if (!signer || !x402Envelope) {
+        setPhase('failed');
+        setErrorMessage('Phantom Devnet signer or x402 V2 quote envelope is not ready.');
+        return;
+      }
+
+      if (activeWallet.usdcBalance < quote.amountUsdc) {
+        setPhase('failed');
+        setErrorMessage(
+          `Insufficient Solana Devnet USDC balance (${formatUsdc(
+            activeWallet.usdcBalance
+          )} available; ${formatUsdc(quote.amountUsdc)} required).`
+        );
+        return;
+      }
+
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        setErrorMessage(null);
+        setAudioNotice(null);
+        setPhase('awaiting_signature');
+
+        const { headers: paymentHeaders } = await signX402DevnetPaymentHeader({
+          signer,
+          paymentRequired: x402Envelope.paymentRequired,
+        });
+
+        setPhase('settling_x402');
+        const settledResult = await submitSignedX402Ask({
+          question: question.trim(),
+          voiceId: selectedVoiceId,
+          quote,
+          paymentHeaders,
+          skipTtsSynthesis: true,
+          signal: controller.signal,
+        });
+
+        setAuthorization(settledResult.authorization);
+        setAnswer(settledResult.answer);
+
+        setPhase('synthesizing_voice');
+        const speechText = `${settledResult.answer.summary} ${settledResult.answer.bodyParagraphs.join(' ')}`
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        let synthesizedVoice: SynthesizedVoiceResult;
+        try {
+          synthesizedVoice = await selectVoiceSynthesisService('LIVE').synthesizeSpeech({
+            text: speechText,
+            voiceId: selectedVoiceId,
+            paymentProof: settledResult.authorization,
+            signal: controller.signal,
+          });
+        } catch (ttsErr) {
+          if (ttsErr instanceof DOMException && ttsErr.name === 'AbortError') {
+            throw ttsErr;
+          }
+          setAudioNotice(
+            `ElevenLabs TTS encountered an upstream error (${
+              ttsErr instanceof Error ? ttsErr.message : 'audio unavailable'
+            }). Confirmed Devnet briefing preserved above; player is using preview envelope.`
+          );
+          synthesizedVoice = settledResult.voice;
+        }
+
+        setVoiceResult(synthesizedVoice);
+        await refreshDevnetBalances();
+
+        addTransaction({
+          id: generateDemoId('live_tx'),
+          txHashPlaceholder: settledResult.authorization.transactionId,
+          question: settledResult.answer.question,
+          answerSummary: settledResult.answer.summary,
+          answerBody: settledResult.answer.bodyParagraphs,
+          amountUsdc: settledResult.authorization.amountUsdc,
+          currency: 'USDC',
+          status: 'LIVE_COMPLETED',
+          createdAt: settledResult.authorization.authorizedAt,
+          network: 'solana-devnet',
+          voiceId: synthesizedVoice.voiceId,
+          voiceName: synthesizedVoice.voiceName,
+          durationSeconds: synthesizedVoice.durationSeconds,
+          mode: 'LIVE',
+        });
+
+        setPhase('completed');
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Solana Devnet x402 authorization or settlement did not complete.';
+        setErrorMessage(message);
+        setPhase('failed');
+      }
+      return;
+    }
 
     let activeWallet = wallet;
     if (!activeWallet.connected || !activeWallet.address) {
@@ -172,7 +332,7 @@ export const Workspace: React.FC = () => {
     }
     if (!activeWallet.address) return;
 
-    if (activeWallet.usdcBalance < QUESTION_PRICE_USDC) {
+    if (activeWallet.mode === 'DEMO' && activeWallet.usdcBalance < QUESTION_PRICE_USDC) {
       setPhase('failed');
       setErrorMessage(
         'Insufficient simulated Devnet USDC balance. Open the wallet menu in the top bar and click "Top Up" to reset your demo balance.'
@@ -402,47 +562,105 @@ export const Workspace: React.FC = () => {
         </div>
 
         {/* Explicit DEMO vs LIVE Gemini + ElevenLabs Engine Selector */}
-        <div className="mt-5 flex flex-col justify-between gap-3 border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center">
-          <div className="space-y-0.5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-              AI &amp; VOICE ENGINE // EXPLICIT SELECTION
-            </p>
-            <p className="text-xs text-ink-secondary">
-              {settings.aiProviderMode === 'LIVE'
-                ? 'Genuine server-side Google Gemini + ElevenLabs TTS active. Payment remains simulated (0.00 real USDC charged).'
-                : 'Local deterministic DEMO responses & waveform active. Switch to LIVE AI + Voice to query the real backend.'}
-            </p>
+        <div className="mt-5 grid gap-3 lg:grid-cols-2">
+          <div className="flex flex-col justify-between gap-3 border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center">
+            <div className="space-y-0.5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                AI &amp; VOICE ENGINE // GEMINI + ELEVENLABS
+              </p>
+              <p className="text-xs text-ink-secondary">
+                {settings.aiProviderMode === 'LIVE'
+                  ? 'Server-side Google Gemini + ElevenLabs TTS active.'
+                  : 'Local deterministic DEMO responses & waveform active.'}
+              </p>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Select AI and voice synthesis engine"
+              className="inline-flex shrink-0 border border-border bg-canvas p-0.5 font-mono text-[11px]"
+            >
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => updateAiProviderMode('DEMO')}
+                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
+                  settings.aiProviderMode === 'DEMO'
+                    ? 'bg-canvas-elevated font-semibold text-signal-amber border border-border-strong'
+                    : 'text-ink-muted hover:text-ink-primary'
+                }`}
+              >
+                DEMO AI
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => updateAiProviderMode('LIVE')}
+                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
+                  settings.aiProviderMode === 'LIVE'
+                    ? 'bg-accent font-semibold text-canvas'
+                    : 'text-ink-muted hover:text-ink-primary'
+                }`}
+              >
+                LIVE AI + Voice
+              </button>
+            </div>
           </div>
 
-          <div
-            role="group"
-            aria-label="Select AI and voice synthesis engine"
-            className="inline-flex shrink-0 border border-border bg-canvas p-0.5 font-mono text-[11px]"
-          >
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => updateAiProviderMode('DEMO')}
-              className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                settings.aiProviderMode === 'DEMO'
-                  ? 'bg-canvas-elevated font-semibold text-signal-amber border border-border-strong'
-                  : 'text-ink-muted hover:text-ink-primary'
-              }`}
+          <div className="flex flex-col justify-between gap-3 border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center">
+            <div className="space-y-0.5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                x402 V2 PAYMENT RAIL // SOLANA DEVNET
+              </p>
+              <p className="text-xs text-ink-secondary">
+                {settings.paymentRailMode === 'LIVE'
+                  ? 'Real HTTP 402 quote + Phantom Devnet USDC review active.'
+                  : 'Simulated DEMO x402 ticket active (0.00 real USDC charged).'}
+              </p>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Select x402 payment rail mode"
+              className="inline-flex shrink-0 border border-border bg-canvas p-0.5 font-mono text-[11px]"
             >
-              DEMO Mode
-            </button>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => updateAiProviderMode('LIVE')}
-              className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                settings.aiProviderMode === 'LIVE'
-                  ? 'bg-accent font-semibold text-canvas'
-                  : 'text-ink-muted hover:text-ink-primary'
-              }`}
-            >
-              LIVE AI + Voice
-            </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  updatePaymentRailMode('DEMO');
+                  if (phase === 'review_required' || phase === 'wallet_required') {
+                    setPhase('idle');
+                    setQuote(null);
+                  }
+                }}
+                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
+                  settings.paymentRailMode !== 'LIVE'
+                    ? 'bg-canvas-elevated font-semibold text-signal-amber border border-border-strong'
+                    : 'text-ink-muted hover:text-ink-primary'
+                }`}
+              >
+                DEMO Pay
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  updatePaymentRailMode('LIVE');
+                  if (phase === 'review_required' || phase === 'wallet_required') {
+                    setPhase('idle');
+                    setQuote(null);
+                  }
+                }}
+                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
+                  settings.paymentRailMode === 'LIVE'
+                    ? 'bg-accent font-semibold text-canvas'
+                    : 'text-ink-muted hover:text-ink-primary'
+                }`}
+              >
+                Devnet x402 V2
+              </button>
+            </div>
           </div>
         </div>
 
@@ -494,6 +712,7 @@ export const Workspace: React.FC = () => {
       <div className="mt-8 space-y-8">
         <PaymentStatusCard
           phase={phase}
+          paymentRailMode={settings.paymentRailMode ?? 'DEMO'}
           aiMode={settings.aiProviderMode}
           voiceMode={voiceResult?.mode ?? settings.aiProviderMode}
           question={question.trim()}
@@ -505,10 +724,17 @@ export const Workspace: React.FC = () => {
           onToggleSimulateFailure={setSimulateFailure}
           onConnectWallet={handleConnectFromReview}
           onAuthorizePayment={handleAuthorizeAndExecute}
+          onSwitchToDemoPayment={() => {
+            updatePaymentRailMode('DEMO');
+            setPhase('idle');
+            setQuote(null);
+            setX402Envelope(null);
+          }}
           onCancelReview={() => {
             abortControllerRef.current?.abort();
             setPhase('idle');
             setQuote(null);
+            setX402Envelope(null);
             setErrorMessage(null);
           }}
         />

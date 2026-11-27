@@ -27,10 +27,12 @@ export interface WorkerEnv {
   ELEVENLABS_MODEL?: string;
   ELEVENLABS_OUTPUT_FORMAT?: string;
   SOLANA_NETWORK?: string;
+  SOLANA_RPC_URL?: string;
   QUESTION_PRICE_USDC?: string;
   X402_FACILITATOR_URL?: string;
   X402_RECIPIENT_WALLET?: string;
   X402_RECIPIENT_USDC_TOKEN_ACCOUNT?: string;
+  X402_LIVE_SETTLEMENT_ENABLED?: string;
 
   /** Server-side secrets ONLY (never serialized or logged) */
   GEMINI_API_KEY?: string;
@@ -105,6 +107,22 @@ export interface ElevenLabsVoiceCatalogSnapshot {
   errorMessage?: string;
 }
 
+export interface X402FacilitatorCapabilitySnapshot {
+  checkedAt: string;
+  facilitatorUrl: string;
+  reachable: boolean;
+  supportsV2: boolean;
+  supportsExactDevnet: boolean;
+  network: Caip2SolanaNetwork;
+  feePayer: string | null;
+  transactionVersions: number[];
+  acceptedAsset: string;
+  acceptedAssetDecimals: number;
+  extensions: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface IntegrationReadiness {
   configured: boolean;
   enabled: boolean;
@@ -113,6 +131,7 @@ export interface IntegrationReadiness {
   model?: string;
   modelVerification?: GeminiModelCatalogSnapshot;
   voiceVerification?: ElevenLabsVoiceCatalogSnapshot;
+  facilitatorVerification?: X402FacilitatorCapabilitySnapshot;
 }
 
 export interface HealthApiResponse {
@@ -153,6 +172,10 @@ export interface PublicConfigApiResponse {
     protocol: 'x402-v2';
     network: SolanaClusterSlug;
     caip2NetworkId: Caip2SolanaNetwork;
+    expectedGenesisHash: string;
+    solanaRpcUrl: string;
+    facilitatorUrl: string;
+    recipientConfigured: boolean;
     usdcMintAddress: string;
     supportedWallets: readonly ('Phantom' | 'Solflare' | 'Backpack')[];
   };
@@ -171,6 +194,7 @@ export interface PublicConfigApiResponse {
   features: {
     demoSimulation: boolean;
     livePaymentsEnabled: boolean;
+    x402DevnetQuoteReviewEnabled: boolean;
     liveGeminiEnabled: boolean;
     liveGeminiDevBridgeEnabled: boolean;
     liveElevenLabsEnabled: boolean;
@@ -188,6 +212,9 @@ export interface X402PaymentRequirements {
   scheme: 'exact';
   network: Caip2SolanaNetwork;
   cluster: SolanaClusterSlug;
+  /** Official x402 V2 atomic amount field (token base units, e.g. "200000" for 0.20 USDC) */
+  amount?: string;
+  /** Backwards-compatible atomic amount field */
   maxAmountRequired: string;
   amountUsdc: number;
   asset: string;
@@ -196,6 +223,9 @@ export interface X402PaymentRequirements {
   description: string;
   mimeType: 'application/json';
   maxTimeoutSeconds: number;
+  extra?: Record<string, unknown>;
+  /** Official `@x402/core/http` Base64-encoded `PAYMENT-REQUIRED` header value */
+  paymentRequiredHeader?: string;
   quoteId: string;
   questionSha256: string;
   expiresAt: string;
@@ -215,6 +245,8 @@ export interface PaymentVerificationOutcome {
   network: Caip2SolanaNetwork;
   mode: RuntimeExecutionMode;
   failureReason?: string;
+  /** Replay / idempotency digest derived from the signed payment payload */
+  idempotencyKey?: string;
 }
 
 export interface PaymentSettlementInput {
@@ -231,6 +263,8 @@ export interface PaymentSettlementOutcome {
   network: Caip2SolanaNetwork;
   amountAtomicUnits: string;
   mode: RuntimeExecutionMode;
+  /** Official `@x402/core/http` Base64-encoded `PAYMENT-RESPONSE` header value */
+  paymentResponseHeader?: string;
   failureReason?: string;
 }
 

@@ -1,12 +1,33 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { TransactionPartialSigner } from '@solana/kit';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { INITIAL_DEMO_TRANSACTIONS, VOICE_PROFILES } from '../data/mockData';
 import { services } from '../services';
+import {
+  connectPhantomDevnetWallet,
+  type ConnectedPhantomSession,
+  detectPhantomAvailability,
+  PhantomWalletError,
+} from '../services/payments/phantomWalletClient';
+import {
+  DEFAULT_SOLANA_DEVNET_RPC,
+  fetchDevnetWalletBalances,
+  SOLANA_DEVNET_USDC_MINT,
+} from '../services/payments/solanaDevnetRpc';
 import {
   AppSettings,
   PlaybackSettings,
   RuntimeMode,
   SolanaNetwork,
   TransactionRecord,
+  WalletAdapterMode,
   WalletProviderName,
   WalletState,
 } from '../types';
@@ -16,9 +37,11 @@ const SETTINGS_STORAGE_KEY = 'payperask.settings.v1';
 const HISTORY_STORAGE_KEY = 'payperask.demo_history.v1';
 
 const DEFAULT_SETTINGS: AppSettings = {
-  runtimeMode: appConfig.runtimeMode,
+  runtimeMode: 'DEMO',
   aiProviderMode: 'DEMO',
-  network: appConfig.defaultNetwork === 'solana-mainnet-beta' ? 'solana-devnet' : appConfig.defaultNetwork,
+  walletAdapterMode: 'DEMO',
+  paymentRailMode: 'DEMO',
+  network: 'solana-devnet',
   defaultVoiceId: VOICE_PROFILES[0].id,
   preferredWallet: 'Phantom',
   playback: {
@@ -37,9 +60,13 @@ function loadInitialSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      // Payment runtimeMode remains strictly DEMO until real x402 settlement is enabled
-      runtimeMode: 'DEMO',
+      // Phase 3A locks cluster to Solana Devnet (Mainnet is explicitly disallowed)
+      network: 'solana-devnet',
+      runtimeMode: parsed.paymentRailMode === 'LIVE' ? 'LIVE' : 'DEMO',
       aiProviderMode: parsed.aiProviderMode === 'LIVE' ? 'LIVE' : 'DEMO',
+      walletAdapterMode:
+        parsed.walletAdapterMode === 'PHANTOM_DEVNET' ? 'PHANTOM_DEVNET' : 'DEMO',
+      paymentRailMode: parsed.paymentRailMode === 'LIVE' ? 'LIVE' : 'DEMO',
       playback: {
         ...DEFAULT_SETTINGS.playback,
         ...(parsed.playback ?? {}),
@@ -64,12 +91,18 @@ function loadInitialHistory(): TransactionRecord[] {
 interface AppContextValue {
   settings: AppSettings;
   wallet: WalletState;
+  phantomAvailable: boolean;
   transactions: TransactionRecord[];
   connectWallet: (provider?: WalletProviderName) => Promise<WalletState>;
+  connectRealPhantomWallet: () => Promise<WalletState>;
+  refreshDevnetBalances: () => Promise<void>;
+  getActivePhantomSigner: () => TransactionPartialSigner | null;
   disconnectWallet: () => Promise<void>;
   deductDemoBalance: (amount: number) => void;
   resetDemoBalance: () => void;
   updateAiProviderMode: (aiProviderMode: RuntimeMode) => void;
+  updateWalletAdapterMode: (walletAdapterMode: WalletAdapterMode) => void;
+  updatePaymentRailMode: (paymentRailMode: RuntimeMode) => void;
   updateNetwork: (network: SolanaNetwork) => void;
   updateDefaultVoice: (voiceId: string) => void;
   updatePreferredWallet: (provider: WalletProviderName) => void;
@@ -84,15 +117,42 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [settings, setSettings] = useState<AppSettings>(loadInitialSettings);
   const [transactions, setTransactions] = useState<TransactionRecord[]>(loadInitialHistory);
+  const [phantomAvailable, setPhantomAvailable] = useState<boolean>(
+    () => detectPhantomAvailability().installed
+  );
+  const phantomSessionRef = useRef<ConnectedPhantomSession | null>(null);
+  const unsubscribeEventsRef = useRef<(() => void) | null>(null);
+
   const [wallet, setWallet] = useState<WalletState>({
     connected: false,
     connecting: false,
     address: null,
     providerName: null,
-    network: settings.network,
+    network: 'solana-devnet',
     usdcBalance: 0,
+    solBalance: undefined,
+    usdcMint: SOLANA_DEVNET_USDC_MINT,
+    genesisVerified: false,
+    phantomAvailable: detectPhantomAvailability().installed,
+    balanceLoading: false,
+    lastError: null,
     mode: 'DEMO',
   });
+
+  // Detect Phantom Wallet Standard registration dynamically on mount
+  useEffect(() => {
+    const refreshDetection = () => {
+      const detected = detectPhantomAvailability().installed;
+      setPhantomAvailable(detected);
+      setWallet((prev) => ({ ...prev, phantomAvailable: detected }));
+    };
+    refreshDetection();
+    const timer = window.setTimeout(refreshDetection, 600);
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribeEventsRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -110,49 +170,267 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [transactions]);
 
+  const loadBalancesForPhantomAddress = useCallback(async (ownerAddress: string) => {
+    const rpcUrl = appConfig.solanaRpcUrl || DEFAULT_SOLANA_DEVNET_RPC;
+    setWallet((prev) => ({ ...prev, balanceLoading: true, lastError: null }));
+    try {
+      const balances = await fetchDevnetWalletBalances({
+        ownerAddress,
+        rpcUrl,
+      });
+      setWallet((prev) => ({
+        ...prev,
+        usdcBalance: balances.usdcBalance,
+        solBalance: balances.solBalance,
+        usdcMint: balances.usdcMint,
+        genesisVerified: true,
+        balanceLoading: false,
+        lastError: null,
+      }));
+    } catch (err) {
+      setWallet((prev) => ({
+        ...prev,
+        balanceLoading: false,
+        genesisVerified: false,
+        lastError:
+          err instanceof Error
+            ? err.message
+            : 'Could not read Solana Devnet SPL USDC balance from RPC.',
+      }));
+    }
+  }, []);
+
+  const refreshDevnetBalances = useCallback(async () => {
+    if (wallet.mode !== 'LIVE' || !wallet.connected || !wallet.address) return;
+    await loadBalancesForPhantomAddress(wallet.address);
+  }, [loadBalancesForPhantomAddress, wallet.address, wallet.connected, wallet.mode]);
+
+  const connectRealPhantomWallet = useCallback(async (): Promise<WalletState> => {
+    setWallet((prev) => ({ ...prev, connecting: true, lastError: null }));
+    try {
+      unsubscribeEventsRef.current?.();
+      const session = await connectPhantomDevnetWallet();
+      phantomSessionRef.current = session;
+
+      unsubscribeEventsRef.current = session.subscribeEvents({
+        onAccountChanged: (nextAddress) => {
+          if (!nextAddress) {
+            phantomSessionRef.current = null;
+            setWallet((prev) => ({
+              ...prev,
+              connected: false,
+              connecting: false,
+              address: null,
+              providerName: null,
+              usdcBalance: 0,
+              solBalance: undefined,
+              genesisVerified: false,
+            }));
+            return;
+          }
+          setWallet((prev) => ({
+            ...prev,
+            connected: true,
+            address: nextAddress,
+          }));
+          void loadBalancesForPhantomAddress(nextAddress);
+        },
+        onDisconnect: () => {
+          phantomSessionRef.current = null;
+          setWallet((prev) => ({
+            ...prev,
+            connected: false,
+            connecting: false,
+            address: null,
+            providerName: null,
+            usdcBalance: 0,
+            solBalance: undefined,
+            genesisVerified: false,
+          }));
+        },
+      });
+
+      const rpcUrl = appConfig.solanaRpcUrl || DEFAULT_SOLANA_DEVNET_RPC;
+      let usdcBalance = 0;
+      let solBalance = 0;
+      let genesisVerified = false;
+      let balanceWarning: string | null = null;
+
+      try {
+        const balances = await fetchDevnetWalletBalances({
+          ownerAddress: session.address,
+          rpcUrl,
+        });
+        usdcBalance = balances.usdcBalance;
+        solBalance = balances.solBalance;
+        genesisVerified = true;
+      } catch (rpcErr) {
+        balanceWarning =
+          rpcErr instanceof Error
+            ? rpcErr.message
+            : 'Connected Phantom, but Devnet RPC balance verification failed.';
+      }
+
+      const nextState: WalletState = {
+        connected: true,
+        connecting: false,
+        address: session.address,
+        providerName: 'Phantom',
+        network: 'solana-devnet',
+        usdcBalance,
+        solBalance,
+        usdcMint: SOLANA_DEVNET_USDC_MINT,
+        genesisVerified,
+        phantomAvailable: true,
+        balanceLoading: false,
+        lastError: balanceWarning,
+        mode: 'LIVE',
+      };
+
+      setWallet(nextState);
+      setSettings((prev) => ({
+        ...prev,
+        preferredWallet: 'Phantom',
+        walletAdapterMode: 'PHANTOM_DEVNET',
+      }));
+
+      return nextState;
+    } catch (err) {
+      const message =
+        err instanceof PhantomWalletError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Failed to connect Phantom Wallet on Solana Devnet.';
+      setWallet((prev) => ({
+        ...prev,
+        connecting: false,
+        connected: false,
+        lastError: message,
+      }));
+      throw err;
+    }
+  }, [loadBalancesForPhantomAddress]);
+
   const connectWallet = useCallback(
     async (provider?: WalletProviderName): Promise<WalletState> => {
+      if (
+        settings.walletAdapterMode === 'PHANTOM_DEVNET' ||
+        settings.paymentRailMode === 'LIVE'
+      ) {
+        return connectRealPhantomWallet();
+      }
+
       const chosenProvider = provider ?? settings.preferredWallet;
-      setWallet((prev) => ({ ...prev, connecting: true }));
+      setWallet((prev) => ({ ...prev, connecting: true, lastError: null }));
       try {
-        const nextWallet = await services.wallet.connect(chosenProvider, settings.network);
-        setWallet(nextWallet);
+        const nextWallet = await services.wallet.connect(chosenProvider, 'solana-devnet');
+        const enriched: WalletState = {
+          ...nextWallet,
+          phantomAvailable,
+          lastError: null,
+        };
+        setWallet(enriched);
         setSettings((prev) => ({ ...prev, preferredWallet: chosenProvider }));
-        return nextWallet;
+        return enriched;
       } catch (err) {
-        setWallet((prev) => ({ ...prev, connecting: false }));
+        setWallet((prev) => ({
+          ...prev,
+          connecting: false,
+          lastError: err instanceof Error ? err.message : 'Demo wallet connection failed.',
+        }));
         throw err;
       }
     },
-    [settings.network, settings.preferredWallet]
+    [
+      connectRealPhantomWallet,
+      phantomAvailable,
+      settings.paymentRailMode,
+      settings.preferredWallet,
+      settings.walletAdapterMode,
+    ]
   );
 
   const disconnectWallet = useCallback(async () => {
-    const nextWallet = await services.wallet.disconnect(settings.network);
-    setWallet(nextWallet);
-  }, [settings.network]);
+    unsubscribeEventsRef.current?.();
+    unsubscribeEventsRef.current = null;
+    if (phantomSessionRef.current) {
+      try {
+        await phantomSessionRef.current.disconnect();
+      } catch {
+        // Ignore provider disconnect errors
+      }
+      phantomSessionRef.current = null;
+    }
+    const nextWallet = await services.wallet.disconnect('solana-devnet');
+    setWallet({
+      ...nextWallet,
+      solBalance: undefined,
+      genesisVerified: false,
+      phantomAvailable,
+      lastError: null,
+      mode: settings.walletAdapterMode === 'PHANTOM_DEVNET' ? 'LIVE' : 'DEMO',
+    });
+  }, [phantomAvailable, settings.walletAdapterMode]);
+
+  const getActivePhantomSigner = useCallback((): TransactionPartialSigner | null => {
+    return phantomSessionRef.current?.signer ?? null;
+  }, []);
 
   const deductDemoBalance = useCallback((amount: number) => {
-    setWallet((prev) => ({
-      ...prev,
-      usdcBalance: Math.max(0, Number((prev.usdcBalance - amount).toFixed(2))),
-    }));
+    setWallet((prev) => {
+      if (prev.mode === 'LIVE') return prev;
+      return {
+        ...prev,
+        usdcBalance: Math.max(0, Number((prev.usdcBalance - amount).toFixed(2))),
+      };
+    });
   }, []);
 
   const resetDemoBalance = useCallback(() => {
-    setWallet((prev) => ({
-      ...prev,
-      usdcBalance: prev.connected ? 25.0 : 0,
-    }));
+    setWallet((prev) => {
+      if (prev.mode === 'LIVE') return prev;
+      return {
+        ...prev,
+        usdcBalance: prev.connected ? 25.0 : 0,
+      };
+    });
   }, []);
 
   const updateAiProviderMode = useCallback((aiProviderMode: RuntimeMode) => {
     setSettings((prev) => ({ ...prev, aiProviderMode }));
   }, []);
 
-  const updateNetwork = useCallback((network: SolanaNetwork) => {
-    setSettings((prev) => ({ ...prev, network }));
-    setWallet((prev) => ({ ...prev, network }));
+  const updateWalletAdapterMode = useCallback(
+    (walletAdapterMode: WalletAdapterMode) => {
+      setSettings((prev) => ({
+        ...prev,
+        walletAdapterMode,
+        // If switching back to DEMO wallet, also reset payment rail to DEMO
+        ...(walletAdapterMode === 'DEMO'
+          ? { paymentRailMode: 'DEMO', runtimeMode: 'DEMO' }
+          : {}),
+      }));
+      if (wallet.connected) {
+        void disconnectWallet();
+      }
+    },
+    [disconnectWallet, wallet.connected]
+  );
+
+  const updatePaymentRailMode = useCallback((paymentRailMode: RuntimeMode) => {
+    setSettings((prev) => ({
+      ...prev,
+      paymentRailMode,
+      runtimeMode: paymentRailMode,
+      ...(paymentRailMode === 'LIVE' ? { walletAdapterMode: 'PHANTOM_DEVNET' } : {}),
+    }));
+  }, []);
+
+  const updateNetwork = useCallback((_network: SolanaNetwork) => {
+    // Phase 3A enforces Solana Devnet exclusively (Mainnet disallowed)
+    setSettings((prev) => ({ ...prev, network: 'solana-devnet' }));
+    setWallet((prev) => ({ ...prev, network: 'solana-devnet' }));
   }, []);
 
   const updateDefaultVoice = useCallback((defaultVoiceId: string) => {
@@ -189,12 +467,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => ({
       settings,
       wallet,
+      phantomAvailable,
       transactions,
       connectWallet,
+      connectRealPhantomWallet,
+      refreshDevnetBalances,
+      getActivePhantomSigner,
       disconnectWallet,
       deductDemoBalance,
       resetDemoBalance,
       updateAiProviderMode,
+      updateWalletAdapterMode,
+      updatePaymentRailMode,
       updateNetwork,
       updateDefaultVoice,
       updatePreferredWallet,
@@ -206,12 +490,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [
       settings,
       wallet,
+      phantomAvailable,
       transactions,
       connectWallet,
+      connectRealPhantomWallet,
+      refreshDevnetBalances,
+      getActivePhantomSigner,
       disconnectWallet,
       deductDemoBalance,
       resetDemoBalance,
       updateAiProviderMode,
+      updateWalletAdapterMode,
+      updatePaymentRailMode,
       updateNetwork,
       updateDefaultVoice,
       updatePreferredWallet,

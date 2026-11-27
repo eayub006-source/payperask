@@ -8,7 +8,7 @@
     "dev:worker": "vite build && wrangler dev --ip 0.0.0.0 --port 8787",
     "build": "tsc -b && vite build",
     "lint": "tsc -b --force",
-    "test": "esbuild tests/workerFoundation.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/worker-test.mjs && node .wrangler/worker-test.mjs && rm -f .wrangler/worker-test.mjs",
+    "test": "esbuild tests/workerFoundation.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/worker-test.mjs && node .wrangler/worker-test.mjs && esbuild tests/phase3aX402Solana.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/phase3a-test.mjs && node .wrangler/phase3a-test.mjs && rm -f .wrangler/worker-test.mjs .wrangler/phase3a-test.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
@@ -16,6 +16,12 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@google/genai": "^3.6.1",
+    "@solana/kit": "^8.6.0",
+    "@solana/wallet-standard-features": "^1.5.0",
+    "@wallet-standard/app": "^1.1.1",
+    "@x402/core": "^2.32.0",
+    "@x402/fetch": "^2.32.0",
+    "@x402/svm": "^2.32.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
