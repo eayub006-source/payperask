@@ -4,6 +4,8 @@ export type SolanaNetwork = 'solana-devnet' | 'solana-mainnet-beta';
 
 export type WalletProviderName = 'Phantom' | 'Solflare' | 'Backpack';
 
+export type WalletAdapterMode = 'DEMO' | 'PHANTOM_DEVNET';
+
 export interface WalletState {
   connected: boolean;
   connecting: boolean;
@@ -11,6 +13,12 @@ export interface WalletState {
   providerName: WalletProviderName | null;
   network: SolanaNetwork;
   usdcBalance: number;
+  solBalance?: number;
+  usdcMint?: string;
+  genesisVerified?: boolean;
+  phantomAvailable?: boolean;
+  balanceLoading?: boolean;
+  lastError?: string | null;
   mode: RuntimeMode;
 }
 
@@ -28,10 +36,16 @@ export type PaymentPhase =
 export interface PaymentQuote {
   questionId: string;
   amountUsdc: number;
+  atomicAmount?: string;
   currency: 'USDC';
   protocol: 'x402-v2';
   network: SolanaNetwork;
+  caip2NetworkId?: string;
+  assetMint?: string;
+  feePayer?: string;
   recipientAddress: string;
+  recipientConfigured?: boolean;
+  liveSettlementEnabled?: boolean;
   expiresAt: string;
   mode: RuntimeMode;
 }
@@ -128,6 +142,8 @@ export interface PlaybackSettings {
 export interface AppSettings {
   runtimeMode: RuntimeMode;
   aiProviderMode: RuntimeMode;
+  walletAdapterMode?: WalletAdapterMode;
+  paymentRailMode?: RuntimeMode;
   network: SolanaNetwork;
   defaultVoiceId: string;
   preferredWallet: WalletProviderName;

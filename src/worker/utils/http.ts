@@ -45,7 +45,10 @@ export function errorResponse(
     return jsonResponse(body, {
       status: error.status,
       requestId,
-      headers: extraHeaders,
+      headers: {
+        ...(extraHeaders ?? {}),
+        ...(error.responseHeaders ?? {}),
+      },
     });
   }
 

@@ -8,6 +8,7 @@ import { handleConfigGet } from './routes/config';
 import { handleDevElevenLabsTtsPost } from './routes/devElevenLabsTts';
 import { handleDevGeminiAskPost } from './routes/devGeminiAsk';
 import { handleHealthGet } from './routes/health';
+import { handleX402QuotePost, handleX402SupportedGet } from './routes/x402';
 import type { RequestContext, WorkerEnv } from './types';
 import { SECURITY_LIMITS } from './utils/constants';
 import { HttpError } from './utils/errors';
@@ -33,7 +34,9 @@ function buildCorsPreflightResponse(request: Request, requestId: string): Respon
       'Access-Control-Allow-Origin': allowedOrigin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers':
-        'Content-Type, X-PAYMENT, PAYMENT-SIGNATURE, X-PayPerAsk-Dev-AI-Bridge',
+        'Content-Type, PAYMENT-SIGNATURE, X-PayPerAsk-Dev-AI-Bridge',
+      'Access-Control-Expose-Headers':
+        'PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Request-Id',
       'Access-Control-Max-Age': '86400',
       'X-Request-Id': requestId,
     },
@@ -82,6 +85,24 @@ async function routeApiRequest(
             throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Use POST for /api/ask.');
           }
           return await handleAskPost(request, env, ctx, rateHeaders, signal);
+        }
+
+        if (normalizedPath === '/api/x402/supported') {
+          if (request.method !== 'GET') {
+            throw new HttpError(
+              405,
+              'METHOD_NOT_ALLOWED',
+              'Use GET for /api/x402/supported.'
+            );
+          }
+          return await handleX402SupportedGet(env, ctx, rateHeaders);
+        }
+
+        if (normalizedPath === '/api/x402/quote') {
+          if (request.method !== 'POST') {
+            throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Use POST for /api/x402/quote.');
+          }
+          return await handleX402QuotePost(request, env, ctx, rateHeaders);
         }
 
         if (normalizedPath === '/api/dev/gemini-ask') {

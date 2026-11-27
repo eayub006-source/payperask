@@ -2,9 +2,11 @@ import React from 'react';
 import {
   AlertCircle,
   Check,
+  ExternalLink,
   Loader2,
   Lock,
   ShieldAlert,
+  ShieldCheck,
   Wallet,
   X,
 } from 'lucide-react';
@@ -19,6 +21,7 @@ import { formatNetworkLabel, formatUsdc, truncateAddress } from '../../utils/for
 
 interface PaymentStatusCardProps {
   phase: PaymentPhase;
+  paymentRailMode?: RuntimeMode;
   aiMode?: RuntimeMode;
   voiceMode?: RuntimeMode;
   question: string;
@@ -30,11 +33,13 @@ interface PaymentStatusCardProps {
   onToggleSimulateFailure: (next: boolean) => void;
   onConnectWallet: () => void;
   onAuthorizePayment: (overrideSimulateFailure?: boolean) => void;
+  onSwitchToDemoPayment?: () => void;
   onCancelReview: () => void;
 }
 
 export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
   phase,
+  paymentRailMode = 'DEMO',
   aiMode = 'DEMO',
   voiceMode = 'DEMO',
   question,
@@ -46,17 +51,64 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
   onToggleSimulateFailure,
   onConnectWallet,
   onAuthorizePayment,
+  onSwitchToDemoPayment,
   onCancelReview,
 }) => {
   if (phase === 'idle') {
     return null;
   }
 
+  const isLivePayment = (quote?.mode ?? paymentRailMode) === 'LIVE';
   const isProcessing =
     phase === 'awaiting_signature' ||
     phase === 'settling_x402' ||
     phase === 'generating_answer' ||
     phase === 'synthesizing_voice';
+
+  const hasInsufficientDevnetUsdc =
+    isLivePayment &&
+    wallet.connected &&
+    wallet.mode === 'LIVE' &&
+    wallet.usdcBalance < (quote?.amountUsdc ?? 0.2);
+
+  const liveSettlementBlocked =
+    isLivePayment && quote?.liveSettlementEnabled === false;
+
+  const paymentStatusLabel =
+    phase === 'review_required'
+      ? 'QUOTE READY · AWAITING USER REVIEW'
+      : phase === 'wallet_required'
+      ? 'WALLET CONNECTION REQUIRED'
+      : phase === 'awaiting_signature'
+      ? isLivePayment
+        ? 'AWAITING PHANTOM SIGNATURE'
+        : 'AWAITING DEMO SIGNATURE'
+      : phase === 'settling_x402'
+      ? isLivePayment
+        ? 'VERIFYING & SETTLING ON SOLANA DEVNET'
+        : 'VERIFYING SIMULATED x402 HEADER'
+      : phase === 'generating_answer' || phase === 'synthesizing_voice'
+      ? authorization?.status === 'LIVE_SETTLED'
+        ? 'CONFIRMED · GENERATING BRIEFING'
+        : 'DEMO AUTHORIZED · GENERATING BRIEFING'
+      : phase === 'completed'
+      ? authorization?.status === 'LIVE_SETTLED'
+        ? 'SETTLED ON SOLANA DEVNET'
+        : 'SIMULATED DEMO RECEIPT'
+      : 'FAILED / NOT CHARGED';
+
+  const txStatusLabel =
+    authorization?.status === 'LIVE_SETTLED'
+      ? `CONFIRMED (${truncateAddress(authorization.transactionId, 8, 6)})`
+      : authorization?.status === 'DEMO_SETTLED'
+      ? `DEMO_SETTLED (${truncateAddress(authorization.transactionId, 8, 5)})`
+      : phase === 'awaiting_signature'
+      ? 'UNSIGNED (USER PROMPT OPEN)'
+      : phase === 'settling_x402'
+      ? 'SUBMITTED TO FACILITATOR'
+      : phase === 'failed'
+      ? 'NOT SETTLED'
+      : 'NOT SIGNED YET';
 
   return (
     <section
@@ -74,15 +126,21 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="border border-border bg-canvas px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-accent">
-            HTTP 402 · x402 V2
+            HTTP 402 · x402 V2 · EXACT
           </span>
           <span className="font-display text-xs font-semibold uppercase tracking-wider text-ink-primary">
             {phase === 'review_required' || phase === 'wallet_required'
-              ? 'Payment Authorization Ticket (Simulated)'
+              ? isLivePayment
+                ? 'Solana Devnet x402 V2 Payment Quote & Review'
+                : 'Payment Authorization Ticket (Simulated)'
               : phase === 'awaiting_signature'
-              ? 'Awaiting Demo Wallet Signature'
+              ? isLivePayment
+                ? 'Awaiting Phantom Wallet Signature (Devnet)'
+                : 'Awaiting Demo Wallet Signature'
               : phase === 'settling_x402'
-              ? 'Verifying x402 Header Payload'
+              ? isLivePayment
+                ? 'Verifying & Settling PAYMENT-SIGNATURE via x402 Facilitator'
+                : 'Verifying x402 Header Payload'
               : phase === 'generating_answer'
               ? aiMode === 'LIVE'
                 ? 'Synthesizing Briefing + Voice (Google Gemini & ElevenLabs LIVE)'
@@ -92,7 +150,9 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
                 ? 'Rendering Neural Audio (ElevenLabs LIVE)'
                 : 'Rendering Audio Envelope (ElevenLabs Demo)'
               : phase === 'completed'
-              ? aiMode === 'LIVE' && voiceMode === 'LIVE'
+              ? authorization?.status === 'LIVE_SETTLED'
+                ? 'Confirmed Solana Devnet x402 Settlement'
+                : aiMode === 'LIVE' && voiceMode === 'LIVE'
                 ? 'LIVE Gemini + ElevenLabs Ready · Demo Payment Receipt'
                 : aiMode === 'LIVE'
                 ? 'Live Gemini Answer Ready · Demo Payment Receipt'
@@ -124,46 +184,139 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
             <p className="mt-1 text-sm leading-relaxed text-ink-primary">{question}</p>
           </div>
 
-          {/* Structured ledger line-items */}
-          <div className="grid divide-y divide-border-subtle border border-border-subtle bg-canvas sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {/* Explicit 7-field x402 V2 Pre-Signing Review Grid */}
+          <div className="grid divide-y divide-border-subtle border border-border-subtle bg-canvas sm:grid-cols-2 lg:grid-cols-4 sm:divide-x sm:divide-y-0">
             <div className="p-3.5">
               <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Obligation
+                Requested Payment
               </p>
               <p className="mt-1 font-mono text-base font-semibold text-accent">
                 {formatUsdc(quote.amountUsdc)}
               </p>
+              <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                {quote.atomicAmount ?? '200000'} atomic units (6 dec)
+              </p>
             </div>
+
             <div className="p-3.5">
               <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Settlement Rail
+                Network Label
               </p>
-              <p className="mt-1 font-mono text-xs text-ink-primary">
+              <p className="mt-1 font-mono text-xs font-semibold text-ink-primary">
                 {formatNetworkLabel(quote.network)}
               </p>
+              <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                {quote.caip2NetworkId ?? 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'}
+              </p>
             </div>
+
             <div className="p-3.5">
               <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Quote Nonce (Demo)
+                Connected Wallet
               </p>
-              <p className="mt-1 font-mono text-xs text-ink-secondary">
-                {truncateAddress(quote.questionId, 8, 4)}
+              <p className="mt-1 font-mono text-xs text-ink-primary">
+                {wallet.connected && wallet.address
+                  ? `${truncateAddress(wallet.address, 6, 6)} (${
+                      wallet.mode === 'LIVE' ? 'Phantom' : 'Demo'
+                    })`
+                  : 'Not connected'}
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                Current Balance:{' '}
+                <span className="text-accent font-semibold">
+                  {wallet.connected ? formatUsdc(wallet.usdcBalance) : '—'}
+                </span>
+                {wallet.mode === 'LIVE' && typeof wallet.solBalance === 'number'
+                  ? ` · ${wallet.solBalance.toFixed(3)} SOL`
+                  : ''}
+              </p>
+            </div>
+
+            <div className="p-3.5">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                Recipient / PayTo
+              </p>
+              <p
+                title={quote.recipientAddress}
+                className="mt-1 font-mono text-xs text-ink-primary"
+              >
+                {truncateAddress(quote.recipientAddress, 8, 6)}
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                USDC Mint: {truncateAddress(quote.assetMint ?? '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', 6, 4)}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-4 border-t border-border-subtle pt-4 sm:flex-row sm:items-center">
-            <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs text-ink-secondary select-none">
-              <input
-                type="checkbox"
-                checked={simulateFailure}
-                onChange={(e) => onToggleSimulateFailure(e.target.checked)}
-                className="h-3.5 w-3.5 border-border bg-canvas accent-accent"
-              />
-              <span>Simulate rejected signature (test atomic failure)</span>
-            </label>
+          {/* Explicit Payment Status & Transaction Status Strip */}
+          <div className="grid divide-y divide-border-subtle border border-border-subtle bg-canvas font-mono text-[11px] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+            <div className="flex items-center justify-between px-3.5 py-2.5">
+              <span className="uppercase tracking-wider text-ink-muted">Payment Status</span>
+              <span className="text-accent">{paymentStatusLabel}</span>
+            </div>
+            <div className="flex items-center justify-between px-3.5 py-2.5">
+              <span className="uppercase tracking-wider text-ink-muted">Transaction Status</span>
+              <span className="text-ink-primary">{txStatusLabel}</span>
+            </div>
+          </div>
 
-            {!wallet.connected ? (
+          {isLivePayment && liveSettlementBlocked && (
+            <div className="flex flex-col gap-2 border border-signal-amber/40 bg-signal-amber/10 p-3.5 text-xs text-ink-primary">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-signal-amber" />
+                <div className="space-y-1">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-signal-amber">
+                    Phase 3A Production Charging Isolation Active
+                  </p>
+                  <p className="text-ink-secondary">
+                    This authentic HTTP 402 quote was verified live against the Solana Devnet x402 V2
+                    facilitator (<code className="font-mono">PAYMENT-REQUIRED</code> header decoded).
+                    Server-side live charging remains safely locked until{' '}
+                    <code className="font-mono">X402_LIVE_SETTLEMENT_ENABLED=true</code> and a merchant
+                    Devnet USDC ATA are enabled in Phase 3B.
+                  </p>
+                </div>
+              </div>
+              {onSwitchToDemoPayment && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={onSwitchToDemoPayment}
+                    className="border border-border bg-canvas px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-accent hover:border-accent"
+                  >
+                    Switch Payment Rail to DEMO Mode to Run Briefing Now
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {hasInsufficientDevnetUsdc && (
+            <div className="border border-signal-crimson/40 bg-signal-crimson/10 p-3 font-mono text-[11px] text-signal-crimson">
+              Connected Phantom wallet holds {formatUsdc(wallet.usdcBalance)} Devnet USDC (minimum{' '}
+              {formatUsdc(quote.amountUsdc)} required). Fund Devnet USDC (mint{' '}
+              <code className="font-mono">4zMMC9...ncDU</code>) at Circle Faucet before signing.
+            </div>
+          )}
+
+          <div className="flex flex-col justify-between gap-4 border-t border-border-subtle pt-4 sm:flex-row sm:items-center">
+            {!isLivePayment ? (
+              <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs text-ink-secondary select-none">
+                <input
+                  type="checkbox"
+                  checked={simulateFailure}
+                  onChange={(e) => onToggleSimulateFailure(e.target.checked)}
+                  className="h-3.5 w-3.5 border-border bg-canvas accent-accent"
+                />
+                <span>Simulate rejected signature (test atomic failure)</span>
+              </label>
+            ) : (
+              <p className="font-mono text-[11px] text-ink-muted">
+                Explicit confirmation required — no transaction is ever signed silently.
+              </p>
+            )}
+
+            {!wallet.connected || (isLivePayment && wallet.mode !== 'LIVE') ? (
               <button
                 type="button"
                 onClick={onConnectWallet}
@@ -171,16 +324,23 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
                 className="inline-flex items-center justify-center gap-2 bg-accent px-5 py-2.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover disabled:opacity-60"
               >
                 <Wallet className="h-4 w-4" />
-                {wallet.connecting ? 'Connecting Wallet...' : 'Connect Solana Wallet'}
+                {wallet.connecting
+                  ? 'Connecting Wallet...'
+                  : isLivePayment
+                  ? 'Connect Phantom (Devnet)'
+                  : 'Connect Solana Wallet'}
               </button>
             ) : (
               <button
                 type="button"
+                disabled={hasInsufficientDevnetUsdc || liveSettlementBlocked}
                 onClick={() => onAuthorizePayment()}
-                className="inline-flex items-center justify-center gap-2 bg-accent px-5 py-2.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover"
+                className="inline-flex items-center justify-center gap-2 bg-accent px-5 py-2.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Lock className="h-3.5 w-3.5" />
-                Authorize {formatUsdc(quote.amountUsdc)} (Demo)
+                {isLivePayment
+                  ? `Review Complete · Sign ${formatUsdc(quote.amountUsdc)} (Devnet)`
+                  : `Authorize ${formatUsdc(quote.amountUsdc)} (Demo)`}
               </button>
             )}
           </div>
@@ -195,7 +355,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               {
                 key: 'payment',
                 step: '01',
-                label: 'x402 Settlement',
+                label: isLivePayment ? 'x402 Devnet Settlement' : 'x402 Settlement (Demo)',
                 done: phase === 'generating_answer' || phase === 'synthesizing_voice',
                 active: phase === 'awaiting_signature' || phase === 'settling_x402',
               },
@@ -240,7 +400,9 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
             ))}
           </div>
           <p className="font-mono text-[11px] text-ink-muted">
-            {aiMode === 'LIVE'
+            {isLivePayment
+              ? 'SOLANA DEVNET x402 V2 // Submitting PAYMENT-SIGNATURE header to Worker facilitator gate.'
+              : aiMode === 'LIVE'
               ? 'HYBRID PIPELINE // Real server-side Google Gemini + ElevenLabs TTS active. x402 payment remains simulated in DEMO mode (0.00 real USDC charged).'
               : 'DEMO PIPELINE // Simulated local execution—no on-chain funds or external API keys used.'}
           </p>
@@ -250,18 +412,44 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
       {/* Completed Receipt Strip */}
       {phase === 'completed' && authorization && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 font-mono text-xs">
-          <div className="flex items-center gap-2 text-ink-secondary">
-            <Check className="h-4 w-4 text-accent" />
-            <span>PAYMENT (SIMULATED DEMO):</span>
-            <strong className="text-accent">{formatUsdc(authorization.amountUsdc)}</strong>
-            <span className="text-[11px] text-ink-muted">(0.00 real USDC charged)</span>
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-            <span>REF: {truncateAddress(authorization.transactionId, 10, 5)}</span>
-            <span className="border border-border px-1.5 py-0.5 text-[10px] text-signal-amber">
-              DEMO PLACEHOLDER
-            </span>
-          </div>
+          {authorization.status === 'LIVE_SETTLED' ? (
+            <>
+              <div className="flex items-center gap-2 text-ink-secondary">
+                <Check className="h-4 w-4 text-accent" />
+                <span>SOLANA DEVNET x402 SETTLED:</span>
+                <strong className="text-accent">{formatUsdc(authorization.amountUsdc)}</strong>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+                <a
+                  href={`https://explorer.solana.com/tx/${authorization.transactionId}?cluster=devnet`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-accent hover:underline"
+                >
+                  <span>TX: {truncateAddress(authorization.transactionId, 10, 6)}</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <span className="border border-accent/50 bg-accent-muted px-1.5 py-0.5 text-[10px] text-accent">
+                  PAYMENT-RESPONSE CONFIRMED
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 text-ink-secondary">
+                <Check className="h-4 w-4 text-accent" />
+                <span>PAYMENT (SIMULATED DEMO):</span>
+                <strong className="text-accent">{formatUsdc(authorization.amountUsdc)}</strong>
+                <span className="text-[11px] text-ink-muted">(0.00 real USDC charged)</span>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+                <span>REF: {truncateAddress(authorization.transactionId, 10, 5)}</span>
+                <span className="border border-border px-1.5 py-0.5 text-[10px] text-signal-amber">
+                  DEMO PLACEHOLDER
+                </span>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -274,10 +462,10 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               <p className="font-display font-semibold uppercase tracking-wider text-signal-crimson">
                 {authorization
                   ? 'Upstream AI Synthesis Failed'
-                  : 'Authorization Rejected'}
+                  : 'Payment / Authorization Not Completed'}
               </p>
               <p className="text-ink-secondary">
-                {errorMessage ?? 'The simulated signature request did not complete.'}
+                {errorMessage ?? 'The signature or verification request did not complete.'}
               </p>
             </div>
           </div>
@@ -285,7 +473,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 font-mono text-[11px] text-ink-muted">
               <ShieldAlert className="h-3.5 w-3.5 text-accent" />
-              Atomic x402 guarantee: 0.00 USDC deducted on failed or aborted requests.
+              Atomic x402 guarantee: unverified or rejected requests never settle USDC.
             </span>
 
             <button
@@ -296,7 +484,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               }}
               className="bg-accent px-4 py-2 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover"
             >
-              {authorization ? 'Retry Briefing' : 'Retry Settlement'}
+              {authorization ? 'Retry Briefing' : 'Retry Review'}
             </button>
           </div>
         </div>
