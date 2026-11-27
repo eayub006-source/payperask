@@ -31,6 +31,14 @@ export class MockElevenLabsVoiceProvider implements VoiceSynthesisService {
     return VOICE_PROFILES.find((voice) => voice.id === voiceId) ?? VOICE_PROFILES[0];
   }
 
+  async synthesize(
+    text: string,
+    voiceId: string,
+    signal?: AbortSignal
+  ): Promise<SynthesizedVoiceResult> {
+    return this.synthesizeSpeech({ text, voiceId, signal });
+  }
+
   async synthesizeSpeech(input: SynthesizeVoiceInput): Promise<SynthesizedVoiceResult> {
     await new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(resolve, 680);

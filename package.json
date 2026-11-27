@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "dev:worker": "vite build && wrangler dev --ip 0.0.0.0 --port 8787",
     "build": "tsc -b && vite build",
-    "lint": "tsc --noEmit",
+    "lint": "tsc -b --force",
+    "test": "esbuild tests/workerFoundation.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/worker-test.mjs && node .wrangler/worker-test.mjs && rm -f .wrangler/worker-test.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
@@ -19,6 +21,8 @@
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
+    "@types/node": "^26.6.11",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
@@ -26,6 +30,7 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "~5.6.2",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "wrangler": "^4.168.0"
   }
 }

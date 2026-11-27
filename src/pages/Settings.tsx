@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Lock, Play, RefreshCw } from 'lucide-react';
 import { useApp } from '../hooks/useAppContext';
 import { services } from '../services';
+import {
+  BackendConnectivityState,
+  probeBackendFoundation,
+} from '../services/api/backendClient';
 import { PlaybackSettings, WalletProviderName } from '../types';
 import { demoToneEngine } from '../utils/audioCue';
 import { formatNetworkLabel, formatUsdc, truncateAddress } from '../utils/format';
@@ -31,6 +35,25 @@ export const Settings: React.FC = () => {
 
   const voices = services.voice.listVoices();
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<BackendConnectivityState | null>(null);
+  const [probingBackend, setProbingBackend] = useState(false);
+
+  const refreshBackendStatus = async () => {
+    setProbingBackend(true);
+    const snapshot = await probeBackendFoundation();
+    setBackendStatus(snapshot);
+    setProbingBackend(false);
+  };
+
+  useEffect(() => {
+    let active = true;
+    probeBackendFoundation().then((snapshot) => {
+      if (active) setBackendStatus(snapshot);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const notifySaved = (label: string) => {
     setSavedBanner(label);
@@ -123,14 +146,82 @@ export const Settings: React.FC = () => {
                     LIVE MODE
                   </span>
                   <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-                    BACKEND PENDING
+                    PHASE 2B LOCKED
                   </span>
                 </div>
                 <p className="mt-2.5 text-xs leading-relaxed text-ink-muted">
-                  Activates once the Node.js x402 facilitator, server-side Gemini SDK, and
-                  ElevenLabs TTS stream are connected under <code className="font-mono">/api</code>.
+                  Activates once Cloudflare Worker secrets for the x402 V2 facilitator, Google
+                  Gemini API, and ElevenLabs TTS stream are enabled under{' '}
+                  <code className="font-mono">/api</code>.
                 </p>
               </div>
+            </div>
+
+            {/* Cloudflare Worker API Telemetry (graceful fallback if running Vite-only) */}
+            <div className="mt-4 border border-border-subtle bg-canvas p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-mono text-xs">
+                  <span
+                    className={`h-2 w-2 ${
+                      backendStatus?.reachable ? 'bg-accent' : 'bg-ink-muted'
+                    }`}
+                  />
+                  <span className="font-semibold text-ink-primary">
+                    Cloudflare Worker API (/api/health)
+                  </span>
+                  <span className="border border-border px-2 py-0.5 text-[10px] uppercase text-ink-secondary">
+                    {backendStatus === null
+                      ? 'Checking...'
+                      : backendStatus.reachable
+                      ? `Online · ${backendStatus.health?.environment ?? 'worker'}`
+                      : 'Standalone Frontend Fallback'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={refreshBackendStatus}
+                  disabled={probingBackend}
+                  className="inline-flex items-center gap-1.5 border border-border bg-canvas-elevated px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-secondary hover:border-accent hover:text-ink-primary disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${probingBackend ? 'animate-spin' : ''}`} />
+                  Probe API
+                </button>
+              </div>
+
+              {backendStatus?.reachable && backendStatus.health && backendStatus.config ? (
+                <div className="mt-3 grid gap-2 border-t border-border-subtle pt-3 font-mono text-[11px] text-ink-secondary sm:grid-cols-3">
+                  <div>
+                    <span className="text-ink-muted">Gemini Secret:</span>{' '}
+                    <span className="text-ink-primary">
+                      {backendStatus.health.integrations.gemini.configured
+                        ? 'Configured'
+                        : 'Not Set (Demo)'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted">ElevenLabs Secret:</span>{' '}
+                    <span className="text-ink-primary">
+                      {backendStatus.health.integrations.elevenlabs.configured
+                        ? 'Configured'
+                        : 'Not Set (Demo)'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted">x402 Rail:</span>{' '}
+                    <span className="text-ink-primary">
+                      {formatUsdc(backendStatus.config.payment.amountUsdc)} ·{' '}
+                      {backendStatus.config.payment.scheme}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-ink-muted">
+                  Local DEMO mode runs self-contained even when the Worker API is offline. Run{' '}
+                  <code className="font-mono">npm run dev:worker</code> to serve static assets and{' '}
+                  <code className="font-mono">/api/*</code> together locally.
+                </p>
+              )}
             </div>
           </section>
 
