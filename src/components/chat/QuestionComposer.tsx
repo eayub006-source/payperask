@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { ArrowRight, Play } from 'lucide-react';
+import { ArrowRight, Loader2, Play, Square } from 'lucide-react';
 import { CURATED_PROMPTS, PROMPT_CATEGORIES, PromptCategory } from '../../data/mockData';
 import { useApp } from '../../hooks/useAppContext';
+import { useVoiceAudition } from '../../hooks/useVoiceAudition';
 import { VoiceProfile } from '../../types';
-import { demoToneEngine } from '../../utils/audioCue';
 import { formatUsdc, QUESTION_PRICE_USDC } from '../../utils/format';
 import { MicRecorderSimulator } from '../voice/MicRecorderSimulator';
 
@@ -32,11 +32,22 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
 }) => {
   const { settings } = useApp();
   const [activeCategory, setActiveCategory] = useState<PromptCategory>('Protocol & Payments');
+  const {
+    loadingVoiceId,
+    playingVoiceId,
+    auditionError,
+    toggleAudition,
+    stopAudition,
+  } = useVoiceAudition({
+    volume: settings.playback.volume,
+    playbackSpeed: settings.playback.playbackSpeed,
+  });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       if (!disabled) {
+        stopAudition();
         onSubmitQuestion();
       }
     }
@@ -91,16 +102,18 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
         <div className="border-t border-border-subtle bg-canvas/55 px-4 py-4 sm:px-6">
           <div className="mb-2.5 flex items-center justify-between">
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-              02 // VOICE CHANNEL (ELEVENLABS DEMO PROFILES)
+              02 // VOICE CHANNEL (ELEVENLABS NEURAL PROFILES)
             </span>
             <span className="hidden sm:inline font-mono text-[10px] text-ink-muted">
-              Click tone icon to audition
+              Click play to audition real ElevenLabs speech (cached)
             </span>
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {voices.map((voice) => {
               const isSelected = voice.id === selectedVoiceId;
+              const isLoadingSample = loadingVoiceId === voice.id;
+              const isPlayingSample = playingVoiceId === voice.id;
               return (
                 <div
                   key={voice.id}
@@ -134,19 +147,46 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                   <button
                     type="button"
                     disabled={disabled}
-                    onClick={() =>
-                      demoToneEngine.playShortPreview(voice.cadenceHz, settings.playback.volume)
+                    onClick={() => {
+                      void toggleAudition(voice.id);
+                    }}
+                    title={
+                      isPlayingSample
+                        ? `Stop ${voice.name} ElevenLabs audition`
+                        : `Audition ${voice.name} (real ElevenLabs speech sample)`
                     }
-                    title={`Audition ${voice.name} harmonic cadence`}
-                    aria-label={`Audition ${voice.name} voice tone`}
-                    className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center border border-border-subtle bg-canvas-elevated text-ink-secondary transition-colors hover:border-accent hover:text-accent disabled:opacity-50"
+                    aria-label={
+                      isPlayingSample
+                        ? `Stop ${voice.name} voice audition`
+                        : `Audition ${voice.name} real ElevenLabs voice`
+                    }
+                    className={`ml-2 flex h-7 w-7 shrink-0 items-center justify-center border transition-colors disabled:opacity-50 ${
+                      isPlayingSample || isLoadingSample
+                        ? 'border-accent bg-accent text-canvas'
+                        : 'border-border-subtle bg-canvas-elevated text-ink-secondary hover:border-accent hover:text-accent'
+                    }`}
                   >
-                    <Play className="h-3 w-3 fill-current" />
+                    {isLoadingSample ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : isPlayingSample ? (
+                      <Square className="h-2.5 w-2.5 fill-current" />
+                    ) : (
+                      <Play className="h-3 w-3 fill-current" />
+                    )}
                   </button>
                 </div>
               );
             })}
           </div>
+
+          {auditionError && (
+            <p
+              role="alert"
+              className="mt-2.5 border-l-2 border-signal-amber pl-3 font-mono text-[11px] text-signal-amber"
+            >
+              VOICE AUDITION NOTICE // {auditionError}
+            </p>
+          )}
         </div>
 
         {/* Action Transport Bar */}
@@ -165,7 +205,10 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
             <button
               type="button"
               disabled={disabled}
-              onClick={onSubmitQuestion}
+              onClick={() => {
+                stopAudition();
+                onSubmitQuestion();
+              }}
               className="group inline-flex w-full sm:w-auto items-center justify-center gap-2.5 bg-accent px-5 py-2.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-all hover:bg-accent-hover active:translate-y-px disabled:opacity-50"
             >
               <span>

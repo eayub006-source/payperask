@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Lock, Play, RefreshCw } from 'lucide-react';
+import { Check, Loader2, Lock, Play, RefreshCw, Square } from 'lucide-react';
 import { useApp } from '../hooks/useAppContext';
+import { useVoiceAudition } from '../hooks/useVoiceAudition';
 import { services } from '../services';
 import {
   BackendConnectivityState,
   probeBackendFoundation,
 } from '../services/api/backendClient';
 import { PlaybackSettings, WalletProviderName } from '../types';
-import { demoToneEngine } from '../utils/audioCue';
 import { formatNetworkLabel, formatUsdc, truncateAddress } from '../utils/format';
 
 const WALLET_PROVIDERS: WalletProviderName[] = ['Phantom', 'Solflare', 'Backpack'];
@@ -38,6 +38,15 @@ export const Settings: React.FC = () => {
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [backendStatus, setBackendStatus] = useState<BackendConnectivityState | null>(null);
   const [probingBackend, setProbingBackend] = useState(false);
+  const {
+    loadingVoiceId,
+    playingVoiceId,
+    auditionError,
+    toggleAudition,
+  } = useVoiceAudition({
+    volume: settings.playback.volume,
+    playbackSpeed: settings.playback.playbackSpeed,
+  });
 
   const refreshBackendStatus = async () => {
     setProbingBackend(true);
@@ -418,13 +427,24 @@ export const Settings: React.FC = () => {
               Default ElevenLabs Voice Profile
             </h2>
             <p className="mt-1 text-xs text-ink-secondary">
-              Select the default voice channel pre-loaded in the Audio Studio. Audition triggers a
-              local harmonic cadence in DEMO mode.
+              Select the default voice channel pre-loaded in the Audio Studio. Click Audition to
+              play a short real ElevenLabs spoken sample (cached locally so replays cost zero credits).
             </p>
+
+            {auditionError && (
+              <p
+                role="alert"
+                className="mt-3 border-l-2 border-signal-amber pl-3 font-mono text-[11px] text-signal-amber"
+              >
+                VOICE AUDITION NOTICE // {auditionError}
+              </p>
+            )}
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {voices.map((voice) => {
                 const selected = settings.defaultVoiceId === voice.id;
+                const isLoadingSample = loadingVoiceId === voice.id;
+                const isPlayingSample = playingVoiceId === voice.id;
                 return (
                   <div
                     key={voice.id}
@@ -448,13 +468,19 @@ export const Settings: React.FC = () => {
                     <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-3">
                       <button
                         type="button"
-                        onClick={() =>
-                          demoToneEngine.playShortPreview(voice.cadenceHz, settings.playback.volume)
-                        }
+                        onClick={() => {
+                          void toggleAudition(voice.id);
+                        }}
                         className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-secondary hover:text-accent"
                       >
-                        <Play className="h-3 w-3 fill-current text-accent" />
-                        Audition
+                        {isLoadingSample ? (
+                          <Loader2 className="h-3 w-3 animate-spin text-accent" />
+                        ) : isPlayingSample ? (
+                          <Square className="h-2.5 w-2.5 fill-current text-accent" />
+                        ) : (
+                          <Play className="h-3 w-3 fill-current text-accent" />
+                        )}
+                        {isLoadingSample ? 'Loading...' : isPlayingSample ? 'Stop' : 'Audition'}
                       </button>
 
                       <button

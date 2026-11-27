@@ -1,5 +1,5 @@
 import { VOICE_PROFILES } from '../../data/mockData';
-import { SECURITY_LIMITS } from '../utils/constants';
+import { SECURITY_LIMITS, VOICE_AUDITION_SAMPLE_TEXT } from '../utils/constants';
 import { HttpError } from '../utils/errors';
 
 export interface ValidatedQuestionPayload {
@@ -10,6 +10,7 @@ export interface ValidatedQuestionPayload {
 export interface ValidatedSpeechPayload {
   text: string;
   voiceId: string;
+  audition: boolean;
 }
 
 /**
@@ -124,8 +125,35 @@ export function validateQuestionInput(body: Record<string, unknown>): ValidatedQ
 
 /**
  * Validates text and studio voice profile ID for standalone TTS synthesis (`POST /api/dev/elevenlabs-tts`).
+ * When `audition: true` is specified, locks the text strictly to the fixed short studio audition
+ * sentence (`VOICE_AUDITION_SAMPLE_TEXT`) so arbitrary free-text synthesis cannot bypass `X-PAYMENT`.
  */
 export function validateSpeechInput(body: Record<string, unknown>): ValidatedSpeechPayload {
+  const isAudition = body.audition === true;
+
+  const rawVoiceId = body.voiceId;
+  if (rawVoiceId !== undefined && typeof rawVoiceId !== 'string') {
+    throw new HttpError(400, 'INVALID_VOICE_ID', 'Field "voiceId" must be a string.');
+  }
+
+  const normalizedVoiceId =
+    typeof rawVoiceId === 'string' && rawVoiceId.trim()
+      ? rawVoiceId.trim()
+      : VOICE_PROFILES[0].id;
+
+  const matchedVoice = VOICE_PROFILES.find((v) => v.id === normalizedVoiceId);
+  if (!matchedVoice) {
+    throw new HttpError(400, 'UNKNOWN_VOICE_ID', 'Requested voice profile is not supported.');
+  }
+
+  if (isAudition) {
+    return {
+      text: VOICE_AUDITION_SAMPLE_TEXT,
+      voiceId: matchedVoice.id,
+      audition: true,
+    };
+  }
+
   const rawText = body.text;
   if (typeof rawText !== 'string') {
     throw new HttpError(400, 'INVALID_SPEECH_TEXT', 'Field "text" must be a non-empty string.');
@@ -152,23 +180,9 @@ export function validateSpeechInput(body: Record<string, unknown>): ValidatedSpe
     );
   }
 
-  const rawVoiceId = body.voiceId;
-  if (rawVoiceId !== undefined && typeof rawVoiceId !== 'string') {
-    throw new HttpError(400, 'INVALID_VOICE_ID', 'Field "voiceId" must be a string.');
-  }
-
-  const normalizedVoiceId =
-    typeof rawVoiceId === 'string' && rawVoiceId.trim()
-      ? rawVoiceId.trim()
-      : VOICE_PROFILES[0].id;
-
-  const matchedVoice = VOICE_PROFILES.find((v) => v.id === normalizedVoiceId);
-  if (!matchedVoice) {
-    throw new HttpError(400, 'UNKNOWN_VOICE_ID', 'Requested voice profile is not supported.');
-  }
-
   return {
     text: sanitized,
     voiceId: matchedVoice.id,
+    audition: false,
   };
 }

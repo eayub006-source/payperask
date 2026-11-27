@@ -887,6 +887,110 @@ async function runTests(): Promise<void> {
   assert.equal(verifyVoicesResult.mappedProfilesAvailable.el_claire_research, true);
   assert.equal(verifyVoicesResult.mappedProfilesAvailable.el_devon_concise, true);
 
+  // 6i. Phase 2C.1 — Plan-restricted voice (402 paid_plan_required) fallback + fixed-sentence audition + testVoices=1 probe
+  resetElevenLabsAudioCacheForTests();
+  const planRestrictedCalls: string[] = [];
+  const planFallbackProvider = new ElevenLabsVoiceProvider({
+    apiKey: secretEnv.ELEVENLABS_API_KEY,
+    fetchOverride: async (input) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      planRestrictedCalls.push(urlStr);
+      if (urlStr.includes('Xb7hH8MSUJpSbSDYk0k2')) {
+        return new Response(
+          JSON.stringify({ detail: { status: 'paid_plan_required', message: 'Library voice restricted' } }),
+          { status: 402, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(mockMp3Bytes, {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      });
+    },
+  });
+  const claireOut = await planFallbackProvider.synthesize(
+    'PayPerAsk audio briefing ready on Solana x402.',
+    'el_claire_research'
+  );
+  assert.equal(claireOut.mode, 'LIVE');
+  assert.equal(claireOut.elevenLabsVoiceId, 'pFZP5JQG7iQjIQuC4Bku');
+  assert.equal(planRestrictedCalls.length, 2);
+
+  // Fixed-sentence audition (`audition: true`) works pre-payment and ignores arbitrary client text
+  let capturedAuditionText = '';
+  const auditionRes = await handleDevElevenLabsTtsPost(
+    new Request('https://payperask.workers.dev/api/dev/elevenlabs-tts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_AI_BRIDGE_HEADER]: DEV_AI_BRIDGE_EXPECTED_VALUE,
+      },
+      body: JSON.stringify({
+        audition: true,
+        text: 'Attempt to inject arbitrary long unpaid text that must be ignored!',
+        voiceId: 'el_devon_concise',
+      }),
+    }),
+    secretEnv,
+    {
+      requestId: 'req_audition_1',
+      clientIp: '198.51.100.88',
+      startedAtMs: Date.now(),
+      url: new URL('https://payperask.workers.dev/api/dev/elevenlabs-tts'),
+    },
+    {},
+    new AbortController().signal,
+    {
+      elevenLabsFetchOverride: async (_input, init) => {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { text: string };
+        capturedAuditionText = parsed.text;
+        return new Response(mockMp3Bytes, {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        });
+      },
+    }
+  );
+  assert.equal(auditionRes.status, 200);
+  assert.equal(
+    capturedAuditionText,
+    'PayPerAsk audio briefing ready on Solana x402.',
+    'Audition mode must lock text strictly to VOICE_AUDITION_SAMPLE_TEXT'
+  );
+
+  // Genuine 4-voice synthesis verification (`synthesizeSample: true`)
+  resetElevenLabsAudioCacheForTests();
+  const synthProbe = await verifyAvailableElevenLabsVoices({
+    apiKey: secretEnv.ELEVENLABS_API_KEY,
+    configuredModel: 'eleven_flash_v2_5',
+    synthesizeSample: true,
+    fetchOverride: async (input) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.includes('/v2/voices')) {
+        return new Response(
+          JSON.stringify({
+            voices: [
+              { voice_id: '9BWtsMINqrJLrRacOk9x', name: 'Aria', category: 'premade' },
+              { voice_id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum', category: 'premade' },
+              { voice_id: 'Xb7hH8MSUJpSbSDYk0k2', name: 'Alice', category: 'premade' },
+              { voice_id: 'cjVigY5qzO86Huf0OWal', name: 'Eric', category: 'premade' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(mockMp3Bytes, {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      });
+    },
+  });
+  assert.equal(Boolean(synthProbe.synthesisVerification), true);
+  for (const pid of ['el_aria_studio', 'el_marcus_brief', 'el_claire_research', 'el_devon_concise']) {
+    const item = synthProbe.synthesisVerification?.profiles[pid];
+    assert.equal(item?.synthesisOk, true, `Expected ${pid} synthesisOk === true`);
+    assert.equal(item?.validMp3Header, true, `Expected ${pid} validMp3Header === true`);
+  }
+
   console.log(
     '[PASS] All Phase 2C Gemini + ElevenLabs TTS, caching, security, validation, and DEMO separation tests passed.'
   );

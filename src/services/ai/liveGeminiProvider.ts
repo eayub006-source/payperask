@@ -14,6 +14,10 @@ interface DevGeminiBridgeResponse {
   paymentSimulated: boolean;
   answer: AIAnswerResult;
   voice?: ServerVoiceWirePayload;
+  voiceWarning?: {
+    code: string;
+    message: string;
+  };
 }
 
 interface BackendApiErrorPayload {
@@ -45,20 +49,45 @@ export class LiveGeminiAnswerProvider implements AIAnswerService {
   public readonly providerName = 'Google Gemini API (Server-Side LIVE)';
 
   async generateAnswer(input: GenerateAnswerInput): Promise<AIAnswerResult> {
-    const response = await fetch(`${appConfig.apiBasePath}/dev/gemini-ask`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'X-PAYMENT': input.paymentProof.paymentProofHeader,
-        'X-PayPerAsk-Dev-AI-Bridge': 'phase2b-simulated-x402',
-      },
-      body: JSON.stringify({
-        question: input.question.trim(),
-        ...(input.voiceId ? { voiceId: input.voiceId } : {}),
-      }),
-      signal: input.signal,
-    });
+    const executeFetch = () =>
+      fetch(`${appConfig.apiBasePath}/dev/gemini-ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-PAYMENT': input.paymentProof.paymentProofHeader,
+          'X-PayPerAsk-Dev-AI-Bridge': 'phase2b-simulated-x402',
+        },
+        body: JSON.stringify({
+          question: input.question.trim(),
+          ...(input.voiceId ? { voiceId: input.voiceId } : {}),
+        }),
+        signal: input.signal,
+      });
+
+    let response: Response;
+    try {
+      response = await executeFetch();
+    } catch (firstErr) {
+      if (firstErr instanceof DOMException && firstErr.name === 'AbortError') {
+        throw firstErr;
+      }
+      // Retry once after a brief backoff on transient Cloudflare edge / HTTP/2 socket drops ("Failed to fetch")
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      if (input.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      try {
+        response = await executeFetch();
+      } catch (secondErr) {
+        if (secondErr instanceof DOMException && secondErr.name === 'AbortError') {
+          throw secondErr;
+        }
+        throw new Error(
+          'Network connection to Cloudflare Worker (/api/dev/gemini-ask) was interrupted before response headers arrived. Please click Retry Briefing.'
+        );
+      }
+    }
 
     if (!response.ok) {
       let backendMessage: string | undefined;
@@ -99,6 +128,7 @@ export class LiveGeminiAnswerProvider implements AIAnswerService {
       ...payload.answer,
       mode: 'LIVE',
       ...(bundledVoice ? { bundledVoice } : {}),
+      ...(payload.voiceWarning ? { voiceWarning: payload.voiceWarning } : {}),
     };
   }
 }

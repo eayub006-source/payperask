@@ -5,6 +5,7 @@ import type {
 } from '../services/interfaces';
 import type {
   ElevenLabsVoiceCatalogSnapshot,
+  ElevenLabsVoiceSynthesisProbeItem,
   ProviderSelectionMode,
   ServerVoiceSynthesisOutput,
 } from '../types';
@@ -15,6 +16,7 @@ import {
   DEFAULT_ELEVENLABS_OUTPUT_FORMAT,
   ELEVENLABS_VOICE_MAPPING,
   SECURITY_LIMITS,
+  VOICE_AUDITION_SAMPLE_TEXT,
 } from '../utils/constants';
 import { hasNonEmptySecret } from '../utils/envConfig';
 import { HttpError } from '../utils/errors';
@@ -204,6 +206,7 @@ const serverAudioCache = new Map<string, CachedSynthesisEntry>();
 export function resetElevenLabsAudioCacheForTests(): void {
   serverAudioCache.clear();
   cachedVoicesProbe = null;
+  cachedVoiceSynthesisProbe = null;
 }
 
 function getCachedSynthesis(cacheKey: string, nowMs = Date.now()): ServerVoiceSynthesisOutput | null {
@@ -349,6 +352,17 @@ function mapElevenLabsHttpFailure(
     );
   }
 
+  if (parsedErr.status === 402) {
+    return new HttpError(
+      502,
+      'ELEVENLABS_VOICE_PLAN_RESTRICTED',
+      `ElevenLabs rejected this voice on the current plan tier (HTTP 402${
+        parsedErr.detailStatus ? ` ${parsedErr.detailStatus}` : ''
+      }).`,
+      safeDetails
+    );
+  }
+
   if (parsedErr.status === 404) {
     return new HttpError(
       502,
@@ -368,6 +382,20 @@ function mapElevenLabsHttpFailure(
   }
 
   if (parsedErr.status === 400 || parsedErr.status === 422) {
+    const isVoiceRestricted =
+      parsedErr.detailStatus === 'free_users_not_allowed' ||
+      parsedErr.detailStatus === 'voice_not_found' ||
+      parsedErr.detailStatus === 'paid_plan_required';
+
+    if (isVoiceRestricted) {
+      return new HttpError(
+        502,
+        'ELEVENLABS_VOICE_PLAN_RESTRICTED',
+        `ElevenLabs rejected this voice ID (${parsedErr.detailStatus}).`,
+        safeDetails
+      );
+    }
+
     return new HttpError(
       502,
       'ELEVENLABS_BAD_UPSTREAM_REQUEST',
@@ -465,15 +493,42 @@ interface CachedVoicesProbe {
 }
 
 let cachedVoicesProbe: CachedVoicesProbe | null = null;
+let cachedVoiceSynthesisProbe: CachedVoicesProbe | null = null;
+
+function hasValidMp3Signature(base64Audio?: string): { valid: boolean; byteLength: number } {
+  if (!base64Audio || base64Audio.length < 32) {
+    return { valid: false, byteLength: 0 };
+  }
+  const approxBytes = Math.floor((base64Audio.length * 3) / 4);
+  try {
+    const headBinary = atob(base64Audio.slice(0, 16));
+    if (headBinary.length < 4) return { valid: false, byteLength: approxBytes };
+    const b0 = headBinary.charCodeAt(0);
+    const b1 = headBinary.charCodeAt(1);
+    const b2 = headBinary.charCodeAt(2);
+    // ID3v2 tag ('ID3') or MPEG audio frame sync word (0xFF followed by 0xE0 mask)
+    const isId3 = b0 === 0x49 && b1 === 0x44 && b2 === 0x33;
+    const isMpegFrameSync = b0 === 0xff && (b1 & 0xe0) === 0xe0;
+    return { valid: isId3 || isMpegFrameSync, byteLength: approxBytes };
+  } catch {
+    return { valid: false, byteLength: approxBytes };
+  }
+}
 
 /**
- * Optional zero-generation `GET /v2/voices` probe for `/api/health?verifyVoices=1`.
- * Verifies API key validity and checks whether mapped studio voice IDs exist on the workspace
- * without spending any TTS character credits or exposing secrets.
+ * Optional `GET /v2/voices` catalog check + optional genuine short-sentence TTS verification
+ * (`testVoices=1`) for `/api/health`.
+ * - Default (`?verifyVoices=1`): zero-credit `GET /v2/voices` catalog + voice metadata check.
+ * - With `synthesizeSample: true` (`?verifyVoices=1&testVoices=1`): synthesizes the 49-character
+ *   `VOICE_AUDITION_SAMPLE_TEXT` across all four PayPerAsk voice profiles using `ElevenLabsVoiceProvider`,
+ *   verifies MPEG/ID3 MP3 headers, caches results for 30 minutes (and populates the isolate audio cache
+ *   so subsequent user voice auditions cost zero additional characters!), and never exposes secrets.
  */
 export async function verifyAvailableElevenLabsVoices(params: {
   apiKey?: string;
   configuredModel: string;
+  outputFormat?: string;
+  synthesizeSample?: boolean;
   baseUrl?: string;
   fetchOverride?: typeof fetch;
   bypassCache?: boolean;
@@ -496,13 +551,17 @@ export async function verifyAvailableElevenLabsVoices(params: {
   }
 
   const nowMs = Date.now();
-  if (
-    !params.bypassCache &&
-    !params.fetchOverride &&
-    cachedVoicesProbe &&
-    cachedVoicesProbe.expiresAtMs > nowMs
-  ) {
-    return cachedVoicesProbe.snapshot;
+  if (!params.bypassCache && !params.fetchOverride) {
+    if (
+      params.synthesizeSample &&
+      cachedVoiceSynthesisProbe &&
+      cachedVoiceSynthesisProbe.expiresAtMs > nowMs
+    ) {
+      return cachedVoiceSynthesisProbe.snapshot;
+    }
+    if (!params.synthesizeSample && cachedVoicesProbe && cachedVoicesProbe.expiresAtMs > nowMs) {
+      return cachedVoicesProbe.snapshot;
+    }
   }
 
   const controller = new AbortController();
@@ -543,18 +602,89 @@ export async function verifyAvailableElevenLabsVoices(params: {
     }
 
     const payload = (await response.json()) as {
-      voices?: Array<{ voice_id?: unknown; name?: unknown }>;
+      voices?: Array<{ voice_id?: unknown; name?: unknown; category?: unknown }>;
     };
-    const voiceIds = new Set(
-      (Array.isArray(payload.voices) ? payload.voices : [])
-        .map((v) => (typeof v?.voice_id === 'string' ? v.voice_id : ''))
-        .filter(Boolean)
-    );
+    const rawVoices = Array.isArray(payload.voices) ? payload.voices : [];
+    const catalogVoices = rawVoices
+      .map((v) => ({
+        voiceId: typeof v?.voice_id === 'string' ? v.voice_id : '',
+        name: typeof v?.name === 'string' ? v.name : 'Unknown',
+        ...(typeof v?.category === 'string' ? { category: v.category } : {}),
+      }))
+      .filter((v) => Boolean(v.voiceId));
+
+    const voiceMetaById = new Map(catalogVoices.map((v) => [v.voiceId, v]));
+    const voiceIds = new Set(catalogVoices.map((v) => v.voiceId));
 
     const mappedProfilesAvailable: Record<string, boolean> = {};
     for (const profile of VOICE_PROFILES) {
       const { candidateVoiceIds } = resolveElevenLabsVoiceCandidates(profile.id);
       mappedProfilesAvailable[profile.id] = candidateVoiceIds.some((id) => voiceIds.has(id));
+    }
+
+    let synthesisVerification: ElevenLabsVoiceCatalogSnapshot['synthesisVerification'];
+    if (params.synthesizeSample) {
+      const provider = new ElevenLabsVoiceProvider({
+        apiKey: validKey,
+        modelId: configuredModel,
+        outputFormat: params.outputFormat,
+        baseUrl,
+        fetchOverride: params.fetchOverride,
+      });
+
+      const profilesReport: Record<string, ElevenLabsVoiceSynthesisProbeItem> = {};
+      for (const profile of VOICE_PROFILES) {
+        const { candidateVoiceIds } = resolveElevenLabsVoiceCandidates(profile.id);
+        const primaryVoiceId = candidateVoiceIds[0] ?? '';
+
+        try {
+          const synthOut = await provider.synthesize(VOICE_AUDITION_SAMPLE_TEXT, profile.id);
+          const mp3Sig = hasValidMp3Signature(synthOut.audioBase64);
+          const resolvedId = synthOut.elevenLabsVoiceId ?? primaryVoiceId;
+          const catalogEntry = voiceMetaById.get(resolvedId);
+
+          profilesReport[profile.id] = {
+            profileId: profile.id,
+            profileName: profile.name,
+            primaryVoiceId,
+            resolvedVoiceId: resolvedId,
+            resolvedVoiceName: catalogEntry?.name,
+            catalogCategory: catalogEntry?.category,
+            usedFallbackVoice: resolvedId !== primaryVoiceId,
+            modelId: synthOut.modelId ?? configuredModel,
+            synthesisOk: synthOut.mode === 'LIVE' && mp3Sig.byteLength >= 64,
+            validMp3Header: mp3Sig.valid,
+            audioBytes: mp3Sig.byteLength,
+            durationSeconds: synthOut.durationSeconds,
+            cached: Boolean(synthOut.cached),
+          };
+        } catch (synthErr) {
+          profilesReport[profile.id] = {
+            profileId: profile.id,
+            profileName: profile.name,
+            primaryVoiceId,
+            resolvedVoiceId: null,
+            usedFallbackVoice: false,
+            modelId: configuredModel,
+            synthesisOk: false,
+            validMp3Header: false,
+            audioBytes: 0,
+            durationSeconds: 0,
+            cached: false,
+            errorCode: synthErr instanceof HttpError ? synthErr.code : 'ELEVENLABS_SYNTHESIS_FAILED',
+            errorMessage:
+              synthErr instanceof HttpError
+                ? synthErr.message
+                : 'ElevenLabs sample synthesis failed.',
+          };
+        }
+      }
+
+      synthesisVerification = {
+        testSentence: VOICE_AUDITION_SAMPLE_TEXT,
+        checkedAt: new Date().toISOString(),
+        profiles: profilesReport,
+      };
     }
 
     const snapshot: ElevenLabsVoiceCatalogSnapshot = {
@@ -563,13 +693,22 @@ export async function verifyAvailableElevenLabsVoices(params: {
       configuredModel,
       totalVoicesReturned: voiceIds.size,
       mappedProfilesAvailable,
+      catalogVoices,
+      ...(synthesisVerification ? { synthesisVerification } : {}),
     };
 
     if (!params.fetchOverride) {
-      cachedVoicesProbe = {
-        expiresAtMs: Date.now() + SECURITY_LIMITS.ELEVENLABS_VOICES_CACHE_TTL_MS,
-        snapshot,
-      };
+      if (params.synthesizeSample) {
+        cachedVoiceSynthesisProbe = {
+          expiresAtMs: Date.now() + SECURITY_LIMITS.ELEVENLABS_AUDIO_CACHE_TTL_MS,
+          snapshot,
+        };
+      } else {
+        cachedVoicesProbe = {
+          expiresAtMs: Date.now() + SECURITY_LIMITS.ELEVENLABS_VOICES_CACHE_TTL_MS,
+          snapshot,
+        };
+      }
     }
 
     return snapshot;
@@ -766,9 +905,11 @@ export class ElevenLabsVoiceProvider implements VoiceSynthesisService {
               voiceId: activeElevenVoiceId,
             });
 
-            // If a specific premade voice ID was removed/unavailable (404), try next fallback voice ID
+            // If a specific voice ID was removed/unavailable (404) or plan-restricted on this
+            // account (402 paid_plan_required / 400 free_users_not_allowed), advance to next fallback voice ID
             if (
-              mapped.code === 'ELEVENLABS_VOICE_NOT_FOUND' &&
+              (mapped.code === 'ELEVENLABS_VOICE_NOT_FOUND' ||
+                mapped.code === 'ELEVENLABS_VOICE_PLAN_RESTRICTED') &&
               vIdx < candidateVoiceIds.length - 1
             ) {
               lastError = mapped;

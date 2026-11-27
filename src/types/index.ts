@@ -87,6 +87,11 @@ export interface AIAnswerResult {
   simulatedNotice: string;
   /** Pre-synthesized server-side voice briefing returned alongside LIVE Gemini execution */
   bundledVoice?: SynthesizedVoiceResult;
+  /** Audio-specific warning if Gemini succeeded on the server while ElevenLabs TTS fell back */
+  voiceWarning?: {
+    code: string;
+    message: string;
+  };
 }
 
 export type TransactionStatus =

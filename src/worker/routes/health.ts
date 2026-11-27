@@ -25,6 +25,9 @@ export async function handleHealthGet(
   const verifyVoicesParam = ctx.url.searchParams.get('verifyVoices')?.trim().toLowerCase();
   const shouldVerifyVoices = verifyVoicesParam === '1' || verifyVoicesParam === 'true';
 
+  const testVoicesParam = ctx.url.searchParams.get('testVoices')?.trim().toLowerCase();
+  const shouldTestVoiceSynthesis = testVoicesParam === '1' || testVoicesParam === 'true';
+
   let mergedHeaders = { ...rateHeaders };
   let geminiIntegration = runtime.integrations.gemini;
   let elevenLabsIntegration = runtime.integrations.elevenlabs;
@@ -49,7 +52,7 @@ export async function handleHealthGet(
     };
   }
 
-  if (shouldVerifyVoices) {
+  if (shouldVerifyVoices || shouldTestVoiceSynthesis) {
     const liveTtsRate = enforceRateLimit(ctx.clientIp, 'elevenlabs_live', ctx.startedAtMs);
     mergedHeaders = {
       ...mergedHeaders,
@@ -59,6 +62,8 @@ export async function handleHealthGet(
     const voiceVerification = await verifyAvailableElevenLabsVoices({
       apiKey: env.ELEVENLABS_API_KEY,
       configuredModel: runtime.elevenLabsModel,
+      outputFormat: runtime.elevenLabsOutputFormat,
+      synthesizeSample: shouldTestVoiceSynthesis,
       fetchOverride: options?.elevenLabsFetchOverride,
     });
 

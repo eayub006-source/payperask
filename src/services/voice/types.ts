@@ -7,6 +7,7 @@ import {
 export interface SynthesizeVoiceInput {
   text: string;
   voiceId: string;
+  audition?: boolean;
   paymentProof?: PaymentAuthorizationResult;
   signal?: AbortSignal;
 }
