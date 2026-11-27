@@ -24,6 +24,7 @@ export function handleConfigGet(
     liveModeAvailable: runtime.liveModeAvailable,
     liveGeminiAvailable: runtime.liveGeminiAvailable,
     geminiModel: runtime.geminiModel,
+    geminiApiVersion: runtime.geminiApiVersion,
     payment: {
       amountUsdc: runtime.questionPriceUsdc,
       amountAtomicUnits: usdcToAtomicUnits(runtime.questionPriceUsdc),

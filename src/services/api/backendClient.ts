@@ -21,6 +21,7 @@ export interface BackendPublicConfigSnapshot {
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
   geminiModel: string;
+  geminiApiVersion?: string;
   payment: {
     amountUsdc: number;
     amountAtomicUnits: string;

@@ -23,6 +23,7 @@ export interface WorkerEnv {
   APP_ENV?: string;
   PAYPERASK_MODE?: string;
   GEMINI_MODEL?: string;
+  GEMINI_API_VERSION?: string;
   SOLANA_NETWORK?: string;
   QUESTION_PRICE_USDC?: string;
   X402_FACILITATOR_URL?: string;
@@ -80,6 +81,7 @@ export interface PublicConfigApiResponse {
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
   geminiModel: string;
+  geminiApiVersion: string;
   payment: {
     amountUsdc: number;
     amountAtomicUnits: string;

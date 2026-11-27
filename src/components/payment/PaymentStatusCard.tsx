@@ -265,7 +265,9 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-signal-crimson" />
             <div className="space-y-1">
               <p className="font-display font-semibold uppercase tracking-wider text-signal-crimson">
-                Authorization Rejected
+                {authorization
+                  ? 'Upstream AI Synthesis Failed'
+                  : 'Authorization Rejected'}
               </p>
               <p className="text-ink-secondary">
                 {errorMessage ?? 'The simulated signature request did not complete.'}
@@ -276,7 +278,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 font-mono text-[11px] text-ink-muted">
               <ShieldAlert className="h-3.5 w-3.5 text-accent" />
-              Atomic x402 guarantee: 0.00 USDC deducted on aborted quotes.
+              Atomic x402 guarantee: 0.00 USDC deducted on failed or aborted requests.
             </span>
 
             <button
@@ -287,7 +289,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               }}
               className="bg-accent px-4 py-2 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover"
             >
-              Retry Settlement
+              {authorization ? 'Retry Briefing' : 'Retry Settlement'}
             </button>
           </div>
         </div>

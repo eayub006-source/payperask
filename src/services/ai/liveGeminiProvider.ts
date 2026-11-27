@@ -15,6 +15,13 @@ interface BackendApiErrorPayload {
     code?: string;
     message?: string;
     requestId?: string;
+    details?: {
+      upstreamStatus?: number;
+      upstreamStatusText?: string;
+      upstreamReason?: string;
+      model?: string;
+      apiVersion?: string;
+    };
   };
 }
 
@@ -49,16 +56,27 @@ export class LiveGeminiAnswerProvider implements AIAnswerService {
 
     if (!response.ok) {
       let backendMessage: string | undefined;
+      let backendCode: string | undefined;
+      let requestId: string | undefined;
       try {
         const errPayload = (await response.json()) as BackendApiErrorPayload;
         backendMessage = errPayload.error?.message;
+        backendCode = errPayload.error?.code;
+        requestId = errPayload.error?.requestId;
       } catch {
         // Ignore non-JSON upstream gateway errors
       }
 
+      const suffix =
+        backendCode || requestId
+          ? ` [${[backendCode, requestId ? `req:${requestId.slice(0, 8)}` : '']
+              .filter(Boolean)
+              .join(' · ')}]`
+          : '';
+
       throw new Error(
-        backendMessage ||
-          `Google Gemini backend request failed (HTTP ${response.status}). Switch AI Engine back to DEMO if GEMINI_API_KEY is not configured locally.`
+        (backendMessage ||
+          `Google Gemini backend request failed (HTTP ${response.status}).`) + suffix
       );
     }
 

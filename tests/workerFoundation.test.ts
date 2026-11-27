@@ -242,10 +242,142 @@ async function runTests(): Promise<void> {
   assert.equal(successPayload.paymentSimulated, true);
   assert.equal(successPayload.settlement.mode, 'DEMO');
   assert.equal(successPayload.answer.mode, 'LIVE');
-  assert.equal(capturedConfig?.maxOutputTokens, 900);
+  assert.equal(capturedConfig?.maxOutputTokens, 1536);
   assert.equal(capturedConfig?.responseMimeType, 'application/json');
+  assert.deepEqual(capturedConfig?.thinkingConfig, { thinkingBudget: 0 });
+  assert.equal(configJson.geminiApiVersion, 'v1beta');
 
-  // 4b. Upstream Gemini API failure (500 / 429 / malformed JSON) — never leaks API key
+  // 4b. Verify real GoogleGenAI SDK inside GeminiAnswerProvider hits /v1beta/ (NOT /v1/) and strips dispatcher
+  const originalFetch = globalThis.fetch;
+  let capturedSdkUrl = '';
+  let hadDispatcherProp = false;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    capturedSdkUrl = String(input);
+    hadDispatcherProp = Boolean(init && 'dispatcher' in (init as Record<string, unknown>));
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    summary: 'Verified v1beta endpoint execution.',
+                    bodyParagraphs: ['Paragraph one.', 'Paragraph two.'],
+                    keyTakeaways: ['Takeaway one.', 'Takeaway two.', 'Takeaway three.'],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const liveSdkProvider = new GeminiAnswerProvider({
+      apiKey: secretEnv.GEMINI_API_KEY,
+    });
+    assert.equal(liveSdkProvider.apiVersion, 'v1beta');
+    const sdkOut = await liveSdkProvider.generateAnswer(
+      'Verify that GoogleGenAI targets v1beta for structured JSON output.'
+    );
+    assert.equal(sdkOut.mode, 'LIVE');
+    assert.equal(
+      capturedSdkUrl,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+    );
+    assert.equal(hadDispatcherProp, false, 'Undici dispatcher must be stripped for Workers fetch');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 4c. Upstream Gemini API failure diagnostics (400 API_KEY_INVALID, 403 Referrer blocked, 404 Model not found, 500, 429, malformed JSON)
+  const invalidKeyProvider = new GeminiAnswerProvider({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    clientOverride: {
+      async generateContent() {
+        throw {
+          name: 'ApiError',
+          status: 400,
+          message: JSON.stringify({
+            error: {
+              code: 400,
+              message: `API key not valid. key=${secretEnv.GEMINI_API_KEY}`,
+              status: 'INVALID_ARGUMENT',
+              details: [{ reason: 'API_KEY_INVALID' }],
+            },
+          }),
+        };
+      },
+    },
+  });
+  await assert.rejects(
+    () => invalidKeyProvider.generateAnswer('Valid question about distributed consensus?'),
+    (err: unknown) =>
+      err instanceof HttpError &&
+      err.status === 502 &&
+      err.code === 'GEMINI_API_KEY_INVALID' &&
+      !err.message.includes('AIzaSySecretKeyNeverExpose')
+  );
+
+  const referrerBlockedProvider = new GeminiAnswerProvider({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    clientOverride: {
+      async generateContent() {
+        throw {
+          name: 'ApiError',
+          status: 403,
+          message: JSON.stringify({
+            error: {
+              code: 403,
+              message: 'Requests from referer <empty> are blocked.',
+              status: 'PERMISSION_DENIED',
+              details: [{ reason: 'API_KEY_HTTP_REFERRER_BLOCKED' }],
+            },
+          }),
+        };
+      },
+    },
+  });
+  await assert.rejects(
+    () => referrerBlockedProvider.generateAnswer('Valid question about distributed consensus?'),
+    (err: unknown) =>
+      err instanceof HttpError &&
+      err.status === 502 &&
+      err.code === 'GEMINI_AUTH_ERROR' &&
+      err.message.includes('HTTP Referrer')
+  );
+
+  const modelNotFoundProvider = new GeminiAnswerProvider({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    clientOverride: {
+      async generateContent() {
+        throw {
+          name: 'ApiError',
+          status: 404,
+          message: JSON.stringify({
+            error: {
+              code: 404,
+              message: 'models/gemini-2.5-flash is not found',
+              status: 'NOT_FOUND',
+            },
+          }),
+        };
+      },
+    },
+  });
+  await assert.rejects(
+    () => modelNotFoundProvider.generateAnswer('Valid question about distributed consensus?'),
+    (err: unknown) =>
+      err instanceof HttpError &&
+      err.status === 502 &&
+      err.code === 'GEMINI_MODEL_NOT_FOUND'
+  );
+
   const failing500Provider = new GeminiAnswerProvider({
     apiKey: secretEnv.GEMINI_API_KEY,
     clientOverride: {

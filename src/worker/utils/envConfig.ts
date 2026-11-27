@@ -8,6 +8,7 @@ import type {
   WorkerEnv,
 } from '../types';
 import {
+  DEFAULT_GEMINI_API_VERSION,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_QUESTION_PRICE_USDC,
   SOLANA_CAIP2_BY_CLUSTER,
@@ -20,6 +21,7 @@ export interface ResolvedWorkerRuntimeConfig {
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
   geminiModel: string;
+  geminiApiVersion: string;
   questionPriceUsdc: number;
   cluster: SolanaClusterSlug;
   caip2NetworkId: Caip2SolanaNetwork;
@@ -87,6 +89,14 @@ export function resolveGeminiModel(env: WorkerEnv): string {
   return DEFAULT_GEMINI_MODEL;
 }
 
+export function resolveGeminiApiVersion(env: WorkerEnv): string {
+  const raw = env.GEMINI_API_VERSION?.trim();
+  if (raw === 'v1' || raw === 'v1beta' || raw === 'v1alpha') {
+    return raw;
+  }
+  return DEFAULT_GEMINI_API_VERSION;
+}
+
 /**
  * Computes sanitized, secret-free runtime & integration status from Cloudflare Worker `env`.
  * Never returns or logs raw secret strings.
@@ -100,6 +110,7 @@ export function resolveWorkerRuntimeConfig(
   const cluster = resolveSolanaCluster(env);
   const caip2NetworkId = SOLANA_CAIP2_BY_CLUSTER[cluster];
   const geminiModel = resolveGeminiModel(env);
+  const geminiApiVersion = resolveGeminiApiVersion(env);
 
   const geminiSecretPresent = hasNonEmptySecret(env.GEMINI_API_KEY);
   const elevenLabsSecretPresent = hasNonEmptySecret(env.ELEVENLABS_API_KEY);
@@ -122,6 +133,7 @@ export function resolveWorkerRuntimeConfig(
     liveModeAvailable,
     liveGeminiAvailable,
     geminiModel,
+    geminiApiVersion,
     questionPriceUsdc,
     cluster,
     caip2NetworkId,
