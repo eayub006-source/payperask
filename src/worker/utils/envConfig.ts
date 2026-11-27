@@ -21,6 +21,7 @@ export interface ResolvedWorkerRuntimeConfig {
   liveModeAvailable: boolean;
   liveGeminiAvailable: boolean;
   geminiModel: string;
+  geminiModelExplicitlyPinned: boolean;
   geminiApiVersion: string;
   questionPriceUsdc: number;
   cluster: SolanaClusterSlug;
@@ -81,6 +82,11 @@ export function resolveSolanaCluster(env: WorkerEnv): SolanaClusterSlug {
   return 'solana-devnet';
 }
 
+export function hasExplicitGeminiModelOverride(env: WorkerEnv): boolean {
+  const raw = env.GEMINI_MODEL?.trim();
+  return Boolean(raw && /^[a-z0-9._-]+$/i.test(raw));
+}
+
 export function resolveGeminiModel(env: WorkerEnv): string {
   const raw = env.GEMINI_MODEL?.trim();
   if (raw && /^[a-z0-9._-]+$/i.test(raw)) {
@@ -110,6 +116,7 @@ export function resolveWorkerRuntimeConfig(
   const cluster = resolveSolanaCluster(env);
   const caip2NetworkId = SOLANA_CAIP2_BY_CLUSTER[cluster];
   const geminiModel = resolveGeminiModel(env);
+  const geminiModelExplicitlyPinned = hasExplicitGeminiModelOverride(env);
   const geminiApiVersion = resolveGeminiApiVersion(env);
 
   const geminiSecretPresent = hasNonEmptySecret(env.GEMINI_API_KEY);
@@ -133,6 +140,7 @@ export function resolveWorkerRuntimeConfig(
     liveModeAvailable,
     liveGeminiAvailable,
     geminiModel,
+    geminiModelExplicitlyPinned,
     geminiApiVersion,
     questionPriceUsdc,
     cluster,

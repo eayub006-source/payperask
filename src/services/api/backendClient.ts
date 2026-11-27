@@ -9,7 +9,13 @@ export interface BackendHealthSnapshot {
   mode: RuntimeMode;
   timestamp: string;
   integrations: {
-    gemini: { configured: boolean; enabled: boolean; provider: string; mode: string };
+    gemini: {
+      configured: boolean;
+      enabled: boolean;
+      provider: string;
+      mode: string;
+      model?: string;
+    };
     elevenlabs: { configured: boolean; enabled: boolean; provider: string; mode: string };
     x402Solana: { configured: boolean; enabled: boolean; provider: string; mode: string };
   };

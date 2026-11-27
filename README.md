@@ -84,9 +84,9 @@ PayPerAsk pairs **HTTP 402 Payment Required (`x402 V2`)** on **Solana (`SPL USDC
 
 ### Active Cloudflare Worker Backend Stack (Phase 2B)
 - **Cloudflare Workers Runtime** (`wrangler.jsonc` with `ASSETS` static binding + `run_worker_first: ["/api/*"]` + `previews: {}`)
-- **Official Google Gen AI SDK (`@google/genai`)** (`GeminiAnswerProvider` reading `GEMINI_API_KEY` exclusively from Cloudflare Worker Secrets, structured JSON schema output, bounded input/output token limits, and upstream error mapping)
+- **Official Google Gen AI SDK (`@google/genai`)** (`GeminiAnswerProvider` targeting `gemini-3.5-flash-lite` on `v1beta` with `thinkingLevel: 'MINIMAL'`, reading `GEMINI_API_KEY` exclusively from Cloudflare Worker Secrets, structured JSON schema output, server-side `models.list` verification, bounded input/output token limits, and upstream error mapping)
 - **Controlled Phase 2B Integration Bridge (`POST /api/dev/gemini-ask`)** — Preserves strict `POST /api/ask` x402 payment protection while allowing explicit `DEMO`-authorized requests (`X-PayPerAsk-Dev-AI-Bridge` + simulated `X-PAYMENT` proof) to generate genuine Gemini answers without claiming real USDC settlement
-- **Security Guardrails:** Request body size & question length validation (`8–1000` chars), `900` max output tokens, `10 req/min` per-IP live Gemini rate limit, execution timeouts (`AbortSignal`), and full secret redaction
+- **Security Guardrails:** Request body size & question length validation (`8–1000` chars), `1536` max output tokens, `10 req/min` per-IP live Gemini rate limit, execution timeouts (`AbortSignal`), and full secret redaction (`AIza...` and `AQ.` formats)
 
 ### Prepared Target Integrations (Next Phases)
 - **ElevenLabs Text-to-Speech API** (`ElevenLabsVoiceProvider` — server-side neural voice synthesis via Worker secret `ELEVENLABS_API_KEY`)

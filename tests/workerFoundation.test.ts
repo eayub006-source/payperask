@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
-import { ApiError } from '@google/genai/web';
+import { ApiError, ThinkingLevel } from '@google/genai/web';
 import workerEntry from '../src/worker/index';
 import { resetRateLimiterForTests } from '../src/worker/middleware/rateLimit';
 import {
+  buildModelSpecificGenerationConfig,
   GeminiAnswerProvider,
   type GenAIContentGenerator,
+  redactSecretsFromText,
+  resetModelsProbeCacheForTests,
+  verifyAvailableGeminiModels,
 } from '../src/worker/providers/geminiProvider';
 import {
   DEV_AI_BRIDGE_EXPECTED_VALUE,
   DEV_AI_BRIDGE_HEADER,
   handleDevGeminiAskPost,
 } from '../src/worker/routes/devGeminiAsk';
+import { handleHealthGet } from '../src/worker/routes/health';
 import {
   createBackendProviderRegistry,
   executeVerifiedPaidBriefing,
@@ -244,10 +249,37 @@ async function runTests(): Promise<void> {
   assert.equal(successPayload.answer.mode, 'LIVE');
   assert.equal(capturedConfig?.maxOutputTokens, 1536);
   assert.equal(capturedConfig?.responseMimeType, 'application/json');
-  assert.deepEqual(capturedConfig?.thinkingConfig, { thinkingBudget: 0 });
+  assert.equal(
+    'temperature' in (capturedConfig ?? {}),
+    false,
+    'Deprecated sampling params (temperature) must not be sent to Gemini 3.5+ models'
+  );
+  assert.deepEqual(capturedConfig?.thinkingConfig, { thinkingLevel: ThinkingLevel.MINIMAL });
+  assert.equal(configJson.geminiModel, 'gemini-3.5-flash-lite');
   assert.equal(configJson.geminiApiVersion, 'v1beta');
 
-  // 4b. Verify real GoogleGenAI SDK inside GeminiAnswerProvider hits /v1beta/ (NOT /v1/) and strips dispatcher
+  // Verify model-specific generation config mapping across model families
+  assert.deepEqual(buildModelSpecificGenerationConfig('gemini-3.5-flash-lite'), {
+    thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+  });
+  assert.deepEqual(buildModelSpecificGenerationConfig('gemini-3.8-flash'), {
+    thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+  });
+  assert.deepEqual(buildModelSpecificGenerationConfig('gemini-2.5-flash'), {
+    temperature: 0.35,
+    thinkingConfig: { thinkingBudget: 0 },
+  });
+
+  // Verify secret redaction covers both legacy AIza... and 2026+ AQ.Ab8RN... Google AI Studio keys
+  const sampleAqKey = 'AQ.' + 'Ab8RN6ExampleSyntheticTestToken0123456789';
+  const redactedAq = redactSecretsFromText(
+    `Failed calling generativelanguage with x-goog-api-key: ${sampleAqKey} and AIzaSyTestKey9876543210abcdef`,
+    sampleAqKey
+  );
+  assert.equal(redactedAq.includes('Ab8RN6ExampleSyntheticTestToken'), false);
+  assert.equal(redactedAq.includes('AIzaSyTestKey9876543210abcdef'), false);
+
+  // 4b. Verify real GoogleGenAI SDK inside GeminiAnswerProvider hits /v1beta/models/gemini-3.5-flash-lite:generateContent and strips dispatcher
   const originalFetch = globalThis.fetch;
   let capturedSdkUrl = '';
   let hadDispatcherProp = false;
@@ -263,7 +295,7 @@ async function runTests(): Promise<void> {
               parts: [
                 {
                   text: JSON.stringify({
-                    summary: 'Verified v1beta endpoint execution.',
+                    summary: 'Verified v1beta endpoint execution on gemini-3.5-flash-lite.',
                     bodyParagraphs: ['Paragraph one.', 'Paragraph two.'],
                     keyTakeaways: ['Takeaway one.', 'Takeaway two.', 'Takeaway three.'],
                   }),
@@ -282,18 +314,115 @@ async function runTests(): Promise<void> {
       apiKey: secretEnv.GEMINI_API_KEY,
     });
     assert.equal(liveSdkProvider.apiVersion, 'v1beta');
+    assert.equal(liveSdkProvider.targetModel, 'gemini-3.5-flash-lite');
     const sdkOut = await liveSdkProvider.generateAnswer(
       'Verify that GoogleGenAI targets v1beta for structured JSON output.'
     );
     assert.equal(sdkOut.mode, 'LIVE');
+    assert.equal(sdkOut.modelLabel, 'gemini-3.5-flash-lite (LIVE Gemini)');
     assert.equal(
       capturedSdkUrl,
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
     );
     assert.equal(hadDispatcherProp, false, 'Undici dispatcher must be stripped for Workers fetch');
   } finally {
     globalThis.fetch = originalFetch;
   }
+
+  // 4b-ii. Verify server-side ai.models.list verification probe (`/api/health?verifyModels=1`)
+  resetModelsProbeCacheForTests();
+  const mockModelsLister = {
+    async list() {
+      const items = [
+        {
+          name: 'models/gemini-3.5-flash-lite',
+          supportedActions: ['generateContent', 'countTokens'],
+        },
+        {
+          name: 'models/gemini-3.6-flash',
+          supportedActions: ['generateContent', 'countTokens'],
+        },
+        {
+          name: 'models/gemini-embedding-001',
+          supportedActions: ['embedContent'],
+        },
+      ];
+      return {
+        async *[Symbol.asyncIterator]() {
+          for (const item of items) {
+            yield item;
+          }
+        },
+      };
+    },
+  };
+
+  const verifySnapshot = await verifyAvailableGeminiModels({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    configuredModel: 'gemini-3.5-flash-lite',
+    apiVersion: 'v1beta',
+    modelsListerOverride: mockModelsLister,
+  });
+  assert.equal(verifySnapshot.reachable, true);
+  assert.equal(verifySnapshot.configuredModel, 'gemini-3.5-flash-lite');
+  assert.equal(verifySnapshot.configuredModelAvailable, true);
+  assert.equal(verifySnapshot.legacy25FlashAvailable, false);
+  assert.deepEqual(verifySnapshot.generateContentModels, [
+    'gemini-3.5-flash-lite',
+    'gemini-3.6-flash',
+  ]);
+
+  const healthVerifyRes = await handleHealthGet(
+    secretEnv,
+    {
+      requestId: 'req_health_verify',
+      clientIp: '198.51.100.55',
+      startedAtMs: Date.now(),
+      url: new URL('https://payperask.workers.dev/api/health?verifyModels=1'),
+    },
+    {},
+    { modelsListerOverride: mockModelsLister }
+  );
+  assert.equal(healthVerifyRes.status, 200);
+  const healthVerifyText = await healthVerifyRes.text();
+  assert.equal(healthVerifyText.includes('AIzaSySecretKeyNeverExpose'), false);
+  const healthVerifyJson = JSON.parse(healthVerifyText);
+  assert.equal(
+    healthVerifyJson.integrations.gemini.modelVerification.configuredModelAvailable,
+    true
+  );
+
+  // 4b-iii. Verify automatic fallback when default model 404s vs fail-fast when GEMINI_MODEL is explicitly pinned
+  const attemptedModels: string[] = [];
+  const fallbackGeneratorProvider = new GeminiAnswerProvider({
+    apiKey: secretEnv.GEMINI_API_KEY,
+    clientOverride: {
+      async generateContent(params) {
+        attemptedModels.push(params.model);
+        if (params.model === 'gemini-3.5-flash-lite') {
+          throw {
+            name: 'ApiError',
+            status: 404,
+            message: JSON.stringify({
+              error: { code: 404, message: 'Model not found', status: 'NOT_FOUND' },
+            }),
+          };
+        }
+        return {
+          text: JSON.stringify({
+            summary: 'Fallback model succeeded.',
+            bodyParagraphs: ['Paragraph one.', 'Paragraph two.'],
+            keyTakeaways: ['One.', 'Two.', 'Three.'],
+          }),
+        };
+      },
+    },
+  });
+  const fallbackResult = await fallbackGeneratorProvider.generateAnswer(
+    'Does fallback engage when primary default model returns 404?'
+  );
+  assert.equal(fallbackResult.modelLabel, 'gemini-3.1-flash-lite (LIVE Gemini)');
+  assert.deepEqual(attemptedModels, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
 
   // 4c. Upstream Gemini API failure diagnostics (400 API_KEY_INVALID, 403 Referrer blocked, 404 Model not found, 500, 429, malformed JSON)
   const invalidKeyProvider = new GeminiAnswerProvider({
@@ -352,17 +481,21 @@ async function runTests(): Promise<void> {
       err.message.includes('HTTP Referrer')
   );
 
+  const pinnedAttempts: string[] = [];
   const modelNotFoundProvider = new GeminiAnswerProvider({
     apiKey: secretEnv.GEMINI_API_KEY,
+    model: 'gemini-nonexistent-sku',
+    explicitModelPinned: true,
     clientOverride: {
-      async generateContent() {
+      async generateContent(params) {
+        pinnedAttempts.push(params.model);
         throw {
           name: 'ApiError',
           status: 404,
           message: JSON.stringify({
             error: {
               code: 404,
-              message: 'models/gemini-2.5-flash is not found',
+              message: 'models/gemini-nonexistent-sku is not found',
               status: 'NOT_FOUND',
             },
           }),
@@ -377,6 +510,7 @@ async function runTests(): Promise<void> {
       err.status === 502 &&
       err.code === 'GEMINI_MODEL_NOT_FOUND'
   );
+  assert.deepEqual(pinnedAttempts, ['gemini-nonexistent-sku']);
 
   const failing500Provider = new GeminiAnswerProvider({
     apiKey: secretEnv.GEMINI_API_KEY,
