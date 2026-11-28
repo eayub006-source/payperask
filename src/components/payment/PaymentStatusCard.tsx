@@ -18,7 +18,12 @@ import {
   WalletState,
 } from '../../types';
 import { isFacilitatorBackedX402Quote } from '../../services/payments/x402ClientService';
-import { formatNetworkLabel, formatUsdc, truncateAddress } from '../../utils/format';
+import {
+  formatDateTime,
+  formatNetworkLabel,
+  formatUsdc,
+  truncateAddress,
+} from '../../utils/format';
 
 interface PaymentStatusCardProps {
   phase: PaymentPhase;
@@ -100,6 +105,8 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
       (quote?.liveSettlementEnabled === undefined &&
         backendLiveSettlementEnabled === false));
 
+  const isConfirmedOnChain = authorization?.status === 'LIVE_SETTLED';
+
   const paymentStatusLabel =
     phase === 'review_required'
       ? liveSettlementBlocked
@@ -110,64 +117,160 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
       : phase === 'awaiting_signature'
       ? isLivePayment
         ? 'Awaiting Phantom signature'
-        : 'Awaiting demo signature'
+        : 'Awaiting simulated wallet signature'
       : phase === 'settling_x402'
       ? isLivePayment
-        ? 'Verifying & settling on Solana Devnet'
-        : 'Verifying simulated x402 header'
+        ? 'Facilitator verifying & settling on Devnet'
+        : 'Validating simulated x402 token (no on-chain tx)'
       : phase === 'generating_answer' || phase === 'synthesizing_voice'
-      ? authorization?.status === 'LIVE_SETTLED'
-        ? 'Confirmed · generating briefing'
-        : 'Demo authorized · generating briefing'
+      ? isConfirmedOnChain
+        ? 'Settlement confirmed · generating briefing'
+        : 'Demo authorized (0.00 USDC) · generating briefing'
       : phase === 'completed'
-      ? authorization?.status === 'LIVE_SETTLED'
-        ? 'Settled on Solana Devnet'
-        : 'Simulated demo receipt'
-      : 'Failed · not charged';
+      ? isConfirmedOnChain
+        ? 'Settlement confirmed on Solana Devnet'
+        : 'Simulated demo receipt (0.00 real USDC charged)'
+      : isConfirmedOnChain
+      ? 'Settled on Devnet · upstream AI error'
+      : 'Failed · 0.00 USDC charged';
 
   const txStatusLabel =
-    authorization?.status === 'LIVE_SETTLED'
+    isConfirmedOnChain
       ? `Confirmed (${truncateAddress(authorization.transactionId, 8, 6)})`
       : authorization?.status === 'DEMO_SETTLED'
-      ? `Demo settled (${truncateAddress(authorization.transactionId, 8, 5)})`
+      ? `Simulated ref (${truncateAddress(authorization.transactionId, 8, 5)}) · no chain tx`
       : phase === 'awaiting_signature'
-      ? 'Unsigned (wallet prompt open)'
+      ? isLivePayment
+        ? 'Unsigned (Phantom prompt open)'
+        : 'Simulated prompt (no wallet tx)'
       : phase === 'settling_x402'
-      ? 'Submitted to facilitator'
+      ? isLivePayment
+        ? 'Submitted to x402 facilitator'
+        : 'Simulated local check (no broadcast)'
       : phase === 'failed'
-      ? 'Not settled'
+      ? 'Not settled (no on-chain transfer)'
       : 'Not signed yet';
 
   const ticketTitle =
     phase === 'review_required' || phase === 'wallet_required'
       ? isLivePayment
-        ? 'Review your Devnet payment'
-        : 'Review your payment (simulated)'
+        ? liveSettlementBlocked
+          ? 'Inspect live Devnet x402 quote (settlement locked)'
+          : 'Review your Solana Devnet x402 payment'
+        : 'Review your simulated x402 quote (Demo · 0.00 USDC)'
       : phase === 'awaiting_signature'
       ? isLivePayment
-        ? 'Waiting for Phantom signature'
-        : 'Waiting for demo wallet signature'
+        ? 'Waiting for Phantom partial signature'
+        : 'Simulating wallet authorization (no chain tx)'
       : phase === 'settling_x402'
       ? isLivePayment
-        ? 'Verifying and settling via the x402 facilitator'
-        : 'Verifying the x402 payment header'
+        ? 'Verifying & settling via the x402 facilitator'
+        : 'Validating simulated x402 authorization'
       : phase === 'generating_answer'
       ? aiMode === 'LIVE'
-        ? 'Writing your briefing with Gemini (live)'
-        : 'Writing your briefing (demo)'
+        ? 'Writing your briefing with Google Gemini (live)'
+        : 'Writing your briefing (demo simulation)'
       : phase === 'synthesizing_voice'
       ? voiceMode === 'LIVE'
-        ? 'Rendering neural audio with ElevenLabs (live)'
-        : 'Rendering the audio preview (demo)'
+        ? 'Synthesizing neural audio with ElevenLabs (live)'
+        : 'Rendering audio preview (demo simulation)'
       : phase === 'completed'
-      ? authorization?.status === 'LIVE_SETTLED'
-        ? 'Payment confirmed on Solana Devnet'
+      ? isConfirmedOnChain
+        ? 'Settlement confirmed on Solana Devnet'
         : aiMode === 'LIVE' && voiceMode === 'LIVE'
-        ? 'Live Gemini + ElevenLabs ready · demo receipt'
+        ? 'Live Gemini + ElevenLabs ready · simulated demo payment'
         : aiMode === 'LIVE'
-        ? 'Live Gemini answer ready · demo receipt'
-        : 'Settled · demo receipt issued'
-      : 'Request interrupted';
+        ? 'Live Gemini answer ready · simulated demo payment'
+        : 'Demo briefing complete · simulated receipt (0.00 USDC)'
+      : isConfirmedOnChain
+      ? 'On-chain settlement confirmed · AI step interrupted'
+      : 'Request interrupted · no USDC charged';
+
+  const lifecycleStages = [
+    {
+      id: 'submitted',
+      label: '1. Question submitted',
+      done: true,
+      active: false,
+    },
+    {
+      id: 'requirements',
+      label: isLivePayment
+        ? '2. HTTP 402 requirements built'
+        : '2. Demo 402 requirements built',
+      done: Boolean(quote || authorization),
+      active: false,
+    },
+    {
+      id: 'quote',
+      label: isLivePayment ? '3. Facilitator quote received' : '3. Simulated quote received',
+      done: Boolean(quote || authorization),
+      active: false,
+    },
+    {
+      id: 'wallet',
+      label:
+        phase === 'wallet_required'
+          ? '4. Wallet connection required'
+          : isLivePayment
+          ? '4. Phantom Devnet connected'
+          : '4. Demo wallet ready',
+      done:
+        phase !== 'wallet_required' &&
+        (Boolean(authorization) ||
+          (wallet.connected && (!isLivePayment || wallet.mode === 'LIVE'))),
+      active: phase === 'wallet_required',
+    },
+    {
+      id: 'signature',
+      label: isLivePayment
+        ? '5. Wallet signature requested'
+        : '5. Simulated authorization',
+      done:
+        phase === 'settling_x402' ||
+        phase === 'generating_answer' ||
+        phase === 'synthesizing_voice' ||
+        Boolean(authorization),
+      active: phase === 'awaiting_signature' || phase === 'review_required',
+    },
+    {
+      id: 'verify',
+      label: isLivePayment
+        ? '6. Ed25519 + facilitator verify'
+        : '6. Demo header check (off-chain)',
+      done:
+        phase === 'generating_answer' ||
+        phase === 'synthesizing_voice' ||
+        Boolean(authorization),
+      active: phase === 'settling_x402',
+    },
+    {
+      id: 'settlement',
+      label: isConfirmedOnChain
+        ? '7. On-chain settlement confirmed'
+        : isLivePayment
+        ? liveSettlementBlocked
+          ? '7. Settlement locked (DEMO)'
+          : '7. Devnet USDC settlement'
+        : '7. No on-chain tx (0.00 USDC)',
+      done: Boolean(authorization),
+      active: phase === 'settling_x402' && isLivePayment,
+    },
+    {
+      id: 'ai',
+      label:
+        aiMode === 'LIVE' ? '8. Gemini answer generated' : '8. Demo answer generated',
+      done: phase === 'synthesizing_voice' || phase === 'completed',
+      active: phase === 'generating_answer',
+    },
+    {
+      id: 'voice',
+      label:
+        voiceMode === 'LIVE' ? '9. ElevenLabs voice ready' : '9. Demo voice preview ready',
+      done: phase === 'completed',
+      active: phase === 'synthesizing_voice',
+    },
+  ];
 
   return (
     <section
@@ -249,11 +352,15 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
 
             <Field
               label="Recipient"
-              sub={`USDC mint ${truncateAddress(
-                quote.assetMint ?? '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
-                6,
-                4
-              )}`}
+              sub={
+                quote.merchantAssociatedTokenAccount
+                  ? `ATA ${truncateAddress(quote.merchantAssociatedTokenAccount, 6, 4)}`
+                  : `USDC mint ${truncateAddress(
+                      quote.assetMint ?? '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
+                      6,
+                      4
+                    )}`
+              }
             >
               <span title={quote.recipientAddress} className="font-mono text-xs">
                 {truncateAddress(quote.recipientAddress, 8, 6)}
@@ -261,40 +368,95 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
             </Field>
           </div>
 
-          {/* Mode & status summary */}
+          {/* Backend-driven x402 V2 Payment Details Panel */}
           <div className="surface-inset grid divide-y divide-white/[0.05] rounded-2xl sm:grid-cols-2 sm:divide-x sm:divide-y-0">
             <div className="divide-y divide-white/[0.05]">
-              <Row label="AI provider">
-                <span className={aiMode === 'LIVE' ? 'text-accent' : 'text-signal-amber'}>
-                  {aiMode === 'LIVE' ? 'Live' : 'Demo'}
+              <Row label="Protocol & scheme">
+                <span className="font-mono text-ink-primary">x402 V2 · exact</span>
+              </Row>
+              <Row label="SPL USDC asset">
+                <span
+                  title={quote.assetMint ?? '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'}
+                  className="font-mono text-ink-primary"
+                >
+                  {truncateAddress(
+                    quote.assetMint ?? '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
+                    6,
+                    6
+                  )}{' '}
+                  (6 dec)
                 </span>
               </Row>
-              <Row label="Payment">
+              <Row label="Facilitator status">
+                <span className={isLivePayment ? 'text-signal-mint' : 'text-signal-amber'}>
+                  {isLivePayment
+                    ? quote.feePayer
+                      ? `Verified · feePayer ${truncateAddress(quote.feePayer, 4, 4)}`
+                      : 'Verified (/api/x402/quote)'
+                    : 'Local demo simulation'}
+                </span>
+              </Row>
+              <Row label="Quote expires">
+                <span className="font-mono text-ink-primary">
+                  {quote.expiresAt ? formatDateTime(quote.expiresAt) : '120s TTL'}
+                </span>
+              </Row>
+            </div>
+            <div className="divide-y divide-white/[0.05]">
+              <Row label="Settlement availability">
                 <span
                   className={
-                    isLivePayment && !liveSettlementBlocked ? 'text-accent' : 'text-signal-amber'
+                    isLivePayment && !liveSettlementBlocked ? 'text-signal-mint' : 'text-signal-amber'
                   }
                 >
                   {isLivePayment
                     ? liveSettlementBlocked
-                      ? 'Quote only (demo locked)'
-                      : 'Live'
-                    : 'Demo'}
+                      ? 'Disabled on Worker (DEMO lock)'
+                      : 'Enabled · Solana Devnet'
+                    : 'Simulated (0.00 real USDC)'}
                 </span>
               </Row>
-              <Row label="Network">
-                <span className="text-ink-primary">Solana Devnet</span>
+              <Row label="AI & voice engine">
+                <span className={aiMode === 'LIVE' ? 'text-accent' : 'text-signal-amber'}>
+                  {aiMode === 'LIVE' ? 'Live Gemini + ElevenLabs' : 'Demo simulation'}
+                </span>
               </Row>
-            </div>
-            <div className="divide-y divide-white/[0.05]">
-              <Row label="Payment status">
+              <Row label="Lifecycle status">
                 <span className="text-accent">{paymentStatusLabel}</span>
               </Row>
-              <Row label="Transaction">
+              <Row label="Transaction state">
                 <span className="text-ink-primary">{txStatusLabel}</span>
               </Row>
             </div>
           </div>
+
+          {/* Concise in-app x402 V2 protocol explanation */}
+          <details className="group rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-xs">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-ink-secondary transition-colors hover:text-ink-primary">
+              <span>How x402 V2 protects this paid endpoint</span>
+              <span className="font-mono text-[10px] text-accent group-open:rotate-180 transition-transform">
+                ▾
+              </span>
+            </summary>
+            <div className="mt-2.5 space-y-1.5 border-t border-white/[0.06] pt-2.5 leading-relaxed text-ink-muted">
+              <p>
+                <strong className="text-ink-secondary">1. HTTP 402 Challenge:</strong> An unpaid request
+                returns <code className="font-mono text-ink-secondary">402 Payment Required</code> with
+                a Base64 <code className="font-mono text-ink-secondary">PAYMENT-REQUIRED</code> header
+                specifying exact Devnet SPL USDC (<code className="font-mono">200000</code> atomic units),
+                merchant ATA, and quote TTL.
+              </p>
+              <p>
+                <strong className="text-ink-secondary">2. Scoped Signature &amp; Verification:</strong>{' '}
+                In live settlement mode, your wallet partially signs an SPL{' '}
+                <code className="font-mono text-ink-secondary">TransferChecked</code> instruction sent
+                via <code className="font-mono text-ink-secondary">PAYMENT-SIGNATURE</code>. The
+                Cloudflare Worker verifies Ed25519 signatures and transfer bounds before facilitator
+                co-signing (<code className="font-mono text-ink-secondary">PAYMENT-RESPONSE</code>) and
+                before invoking Gemini or ElevenLabs.
+              </p>
+            </div>
+          </details>
 
           {isLivePayment && liveSettlementBlocked && (
             <div className="flex flex-col gap-3 rounded-2xl border border-signal-amber/25 bg-signal-amber/[0.05] p-4 text-xs">
@@ -386,77 +548,53 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
         </div>
       )}
 
-      {/* Pipeline progress */}
-      {isProcessing && (
-        <div className="space-y-4 p-5 sm:p-6">
-          <ol className="grid gap-2.5 sm:grid-cols-3">
-            {[
-              {
-                key: 'payment',
-                step: '1',
-                label: isLivePayment ? 'x402 Devnet settlement' : 'x402 settlement (demo)',
-                done: phase === 'generating_answer' || phase === 'synthesizing_voice',
-                active: phase === 'awaiting_signature' || phase === 'settling_x402',
-              },
-              {
-                key: 'ai',
-                step: '2',
-                label: aiMode === 'LIVE' ? 'Gemini (live)' : 'Gemini briefing (demo)',
-                done: phase === 'synthesizing_voice',
-                active: phase === 'generating_answer',
-              },
-              {
-                key: 'voice',
-                step: '3',
-                label: aiMode === 'LIVE' ? 'ElevenLabs TTS (live)' : 'Voice rendering (demo)',
-                done: false,
-                active: phase === 'synthesizing_voice',
-              },
-            ].map((item) => (
-              <li
-                key={item.key}
-                className={`flex items-center gap-3 rounded-2xl border p-3.5 transition-colors ${
-                  item.active
-                    ? 'border-accent/30 bg-accent/[0.07] shadow-[0_8px_30px_-12px_rgba(124,58,237,0.6)]'
-                    : 'border-white/[0.06] bg-black/20'
-                }`}
-              >
-                {item.active ? (
-                  <span className="icon-tile h-8 w-8 !rounded-full">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  </span>
-                ) : (
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-medium ${
-                      item.done ? 'bg-accent/15 text-accent' : 'bg-white/[0.05] text-ink-muted'
-                    }`}
-                  >
-                    {item.done ? <Check className="h-4 w-4" /> : item.step}
-                  </span>
-                )}
-                <span
-                  className={`text-sm ${
-                    item.active
-                      ? 'text-ink-primary'
-                      : item.done
-                      ? 'text-ink-secondary'
-                      : 'text-ink-muted'
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </li>
-            ))}
-          </ol>
-          <p className="text-xs leading-relaxed text-ink-muted">
-            {isLivePayment
-              ? 'Submitting the PAYMENT-SIGNATURE header to the Worker facilitator on Solana Devnet.'
-              : aiMode === 'LIVE'
-              ? 'Hybrid pipeline: real server-side Gemini and ElevenLabs. Payment stays simulated (0.00 real USDC charged).'
-              : 'Demo pipeline: simulated locally. No on-chain funds or external API keys are used.'}
-          </p>
+      {/* Distinct Payment & Execution Lifecycle */}
+      <div className="border-t border-white/[0.06] bg-black/15 px-5 py-4 sm:px-6">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p className="label">x402 &amp; briefing lifecycle</p>
+          <span className="font-mono text-[11px] text-ink-muted">
+            {isConfirmedOnChain
+              ? 'On-chain Devnet settlement verified'
+              : isLivePayment
+              ? liveSettlementBlocked
+                ? 'Live facilitator quote · settlement locked'
+                : 'Solana Devnet x402 V2'
+              : 'Simulated demo flow · 0.00 real USDC'}
+          </span>
         </div>
-      )}
+        <ol className="grid gap-2 sm:grid-cols-3">
+          {lifecycleStages.map((stage) => (
+            <li
+              key={stage.id}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition-colors ${
+                stage.active
+                  ? 'border-accent/35 bg-accent/[0.08] text-ink-primary shadow-[0_6px_20px_-10px_rgba(124,58,237,0.6)]'
+                  : stage.done
+                  ? 'border-white/[0.07] bg-white/[0.025] text-ink-secondary'
+                  : 'border-white/[0.04] bg-black/20 text-ink-muted'
+              }`}
+            >
+              {stage.active && isProcessing ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+              ) : stage.done ? (
+                <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+              ) : (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/25" />
+              )}
+              <span className="truncate">{stage.label}</span>
+            </li>
+          ))}
+        </ol>
+        {isProcessing && (
+          <p className="mt-3 text-xs leading-relaxed text-ink-muted">
+            {isLivePayment
+              ? 'Submitting PAYMENT-SIGNATURE to the Cloudflare Worker for Ed25519 + facilitator verification on Solana Devnet.'
+              : aiMode === 'LIVE'
+              ? 'Hybrid pipeline: real server-side Gemini and ElevenLabs TTS active. Payment remains simulated (0.00 real USDC charged).'
+              : 'Demo pipeline: simulated locally with zero on-chain transfers or external API calls.'}
+          </p>
+        )}
+      </div>
 
       {/* Completed receipt */}
       {phase === 'completed' && authorization && (

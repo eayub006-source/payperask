@@ -69,11 +69,11 @@ export const CURATED_PROMPTS: CuratedPrompt[] = [
   {
     id: 'p_x402_headers',
     category: 'Protocol & Payments',
-    label: 'X-PAYMENT header lifecycle',
+    label: 'x402 V2 header lifecycle',
     question:
-      'Walk through the exact request-challenge-retry lifecycle of an x402 V2 payment header between browser and verifier.',
+      'Walk through the exact request-challenge-retry lifecycle of x402 V2 PAYMENT-REQUIRED, PAYMENT-SIGNATURE, and PAYMENT-RESPONSE headers.',
     voiceTranscriptSample:
-      'Walk through the exact request challenge retry lifecycle of an x402 V2 payment header between browser and verifier.',
+      'Walk through the exact request challenge retry lifecycle of x402 V2 payment required, payment signature, and payment response headers.',
   },
   {
     id: 'p_econ_break_even',

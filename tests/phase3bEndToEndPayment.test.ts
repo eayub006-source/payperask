@@ -1547,10 +1547,137 @@ async function runPhase3BTests(): Promise<void> {
     const signCallIdx = workspaceSource.indexOf('signX402DevnetPaymentHeader({');
     assert.ok(guardIdx > 0, 'Workspace.tsx must explicitly guard quote.liveSettlementEnabled === false');
     assert.ok(signCallIdx > guardIdx, 'Early settlement-disabled guard must precede signX402DevnetPaymentHeader()');
+
+    // 13E. Verify UI payment transparency guards:
+    //      - Demo receipts in PaymentStatusCard.tsx are never labeled as on-chain "Settled"
+    //      - AnswerPanel.tsx checks `authorization?.status === 'LIVE_SETTLED'` rather than hardcoding Demo
+    //      - History.tsx explicitly communicates `localStorage` scope and `0.00 USDC real` for demo records
+    const paymentCardSource = readFileSync(
+      './src/components/payment/PaymentStatusCard.tsx',
+      'utf8'
+    );
+    assert.ok(
+      !paymentCardSource.includes('Settled · demo receipt issued'),
+      'PaymentStatusCard.tsx must never label a demo receipt as "Settled"'
+    );
+    assert.ok(
+      !paymentCardSource.includes('Demo settled ('),
+      'PaymentStatusCard.tsx must never use "Demo settled" transaction status wording'
+    );
+    assert.ok(
+      paymentCardSource.includes("const isConfirmedOnChain = authorization?.status === 'LIVE_SETTLED'"),
+      'PaymentStatusCard.tsx must gate on-chain settlement confirmation on LIVE_SETTLED'
+    );
+
+    const answerPanelSource = readFileSync(
+      './src/components/chat/AnswerPanel.tsx',
+      'utf8'
+    );
+    assert.ok(
+      answerPanelSource.includes("authorization?.status === 'LIVE_SETTLED'"),
+      'AnswerPanel.tsx must render payment provenance dynamically from authorization.status'
+    );
+
+    const historySource = readFileSync('./src/pages/History.tsx', 'utf8');
+    assert.ok(
+      historySource.includes('localStorage'),
+      'History.tsx must explicitly disclose browser localStorage scope'
+    );
+    assert.ok(
+      historySource.includes('0.00 USDC real'),
+      'History.tsx must clearly distinguish 0.00 USDC real charge on simulated entries'
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 14. Unpaid Live Route Rejection & Demo/Real Non-Confusion Invariant
+  // ---------------------------------------------------------------------------
+  {
+    resetX402StateForTests();
+    resetRateLimiterForTests();
+
+    const unpaidReq = new Request('https://payperask.eayub006.workers.dev/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        question: 'Can an unpaid live request trigger Gemini or claim LIVE_SETTLED?',
+        paid: true,
+        settled: true,
+        status: 'LIVE_SETTLED',
+      }),
+    });
+
+    const unpaidRes = await handleAskPost(
+      unpaidReq,
+      {
+        PAYPERASK_MODE: 'DEMO',
+        SOLANA_NETWORK: 'solana-devnet',
+        X402_RECIPIENT_WALLET: 'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH',
+        X402_LIVE_SETTLEMENT_ENABLED: 'false',
+      },
+      createMockContext('https://payperask.eayub006.workers.dev/api/ask', 'req_unpaid_guard'),
+      {},
+      new AbortController().signal
+    );
+
+    assert.equal(unpaidRes.status, 402, 'Unpaid /api/ask must return HTTP 402 Payment Required');
+    assert.ok(
+      unpaidRes.headers.get(X402_V2_HEADERS.PAYMENT_REQUIRED),
+      'Unpaid /api/ask 402 challenge must include PAYMENT-REQUIRED header'
+    );
+
+    // Demo ?mode=demo execution must NEVER produce a LIVE settlement or non-null transactionSignature
+    const demoSigReq = new Request(
+      'https://payperask.eayub006.workers.dev/api/ask?mode=demo',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [X402_V2_HEADERS.PAYMENT_SIGNATURE]: 'x402-v2 demo_sig=test_demo_only',
+        },
+        body: JSON.stringify({
+          question: 'Verify demo mode never claims on-chain settlement.',
+          skipTtsSynthesis: true,
+        }),
+      }
+    );
+
+    const demoSigRes = await handleAskPost(
+      demoSigReq,
+      {
+        PAYPERASK_MODE: 'DEMO',
+        SOLANA_NETWORK: 'solana-devnet',
+        X402_LIVE_SETTLEMENT_ENABLED: 'false',
+      },
+      createMockContext(
+        'https://payperask.eayub006.workers.dev/api/ask?mode=demo',
+        'req_demo_non_confusion'
+      ),
+      {},
+      new AbortController().signal
+    );
+
+    assert.equal(demoSigRes.status, 200);
+    const demoPayload = (await demoSigRes.json()) as {
+      mode: string;
+      settlement: { mode: string; transactionSignature: string | null };
+    };
+    assert.equal(demoPayload.mode, 'DEMO');
+    assert.equal(demoPayload.settlement.mode, 'DEMO');
+    assert.ok(
+      typeof demoPayload.settlement.transactionSignature === 'string' &&
+        demoPayload.settlement.transactionSignature.startsWith('DEMO_'),
+      'DEMO execution must explicitly prefix placeholder references with DEMO_'
+    );
+    assert.equal(
+      isValidSolanaTxSignature(demoPayload.settlement.transactionSignature),
+      false,
+      'DEMO placeholder reference must never validate as a real 64-byte Base58 Solana tx signature'
+    );
   }
 
   console.log(
-    '[PASS] All 13 Phase 3B End-to-End x402 Payment, Independent Ed25519/SPL Verification, Replay/Concurrency, Paid AI+TTS, Post-Settlement Recovery, CAIP-2 SDK Parity, and Quote Telemetry tests passed.'
+    '[PASS] All 14 Phase 3B End-to-End x402 Payment, Independent Ed25519/SPL Verification, Replay/Concurrency, Paid AI+TTS, Post-Settlement Recovery, CAIP-2 SDK Parity, Quote Telemetry, and Demo/Live Non-Confusion tests passed.'
   );
 }
 

@@ -38,7 +38,7 @@ const PREVIEW_TRACKS = [
     cadenceHz: 195,
     durationSeconds: 24,
     thesis:
-      'An unpaid request returns HTTP 402 Payment Required with a signed quote nonce and a 0.20 USDC obligation. Your Solana wallet signs a bounded transfer authorization, and the client retries with an X-PAYMENT header, unlocking the Gemini answer and ElevenLabs audio in one stateless round-trip.',
+      'An unpaid request returns HTTP 402 Payment Required with a Base64 PAYMENT-REQUIRED header specifying 0.20 USDC on Solana Devnet. Your wallet signs a bounded SPL TransferChecked transaction sent via PAYMENT-SIGNATURE, unlocking the Gemini answer and ElevenLabs audio in one stateless round-trip.',
     peaks: [
       0.28, 0.48, 0.66, 0.82, 0.54, 0.91, 0.73, 0.46, 0.64, 0.94, 0.85, 0.58, 0.39, 0.69, 0.9,
       0.76, 0.52, 0.63, 0.84, 0.96, 0.78, 0.49, 0.71, 0.83, 0.57, 0.42, 0.74, 0.88, 0.64, 0.45,
@@ -93,23 +93,23 @@ const STEPS = [
   {
     icon: MessageSquareText,
     title: 'Ask your question',
-    spec: 'HTTP 402 quote',
+    spec: 'HTTP 402 · PAYMENT-REQUIRED',
     detail:
-      'Type or dictate a technical, strategic or research question. You get a fixed 0.20 USDC quote tied to a single-use nonce.',
+      'Type or dictate a technical, strategic or research question. The server returns a fixed 0.20 USDC Devnet quote header before any wallet prompt.',
   },
   {
     icon: Wallet,
-    title: 'Approve 0.20 USDC',
-    spec: 'x402 v2 signature',
+    title: 'Authorize 0.20 USDC',
+    spec: 'x402 v2 · PAYMENT-SIGNATURE',
     detail:
-      'Sign a scoped USDC authorization with your Solana wallet. If anything fails or you cancel, nothing is charged.',
+      'Run free in Demo mode (0.00 USDC) or inspect live Solana Devnet x402 quotes with Phantom. Unverified or cancelled requests are never charged.',
   },
   {
     icon: AudioLines,
     title: 'Read it, then listen',
     spec: 'Gemini + ElevenLabs',
     detail:
-      'Receive a written briefing with key takeaways and a spoken version you can replay as often as you like.',
+      'Receive a structured Gemini briefing with key takeaways and an ElevenLabs voice version you can replay or re-voice for free.',
   },
 ];
 
@@ -214,9 +214,11 @@ export const Landing: React.FC = () => {
           </h1>
 
           <p className="mx-auto mt-6 max-w-xl animate-reveal-up text-pretty text-base leading-relaxed text-ink-secondary [animation-delay:120ms] sm:text-lg">
-            Ask anything and get a written briefing with a spoken answer. Each question costs{' '}
-            <span className="font-medium text-ink-primary">0.20&nbsp;USDC</span>, settled on Solana.
-            No account, no monthly plan.
+            Ask anything and get a structured Gemini briefing with spoken ElevenLabs audio. Priced at{' '}
+            <span className="font-medium text-ink-primary">0.20&nbsp;USDC</span> per question via
+            HTTP 402 (<code className="font-mono text-[0.92em] text-ink-primary">x402&nbsp;V2</code>) on
+            Solana Devnet — with instant <span className="text-ink-primary">0.00&nbsp;USDC</span> demo
+            access.
           </p>
 
           <div className="mt-10 flex animate-reveal-up flex-col items-stretch justify-center gap-3 [animation-delay:180ms] sm:flex-row sm:items-center">
@@ -290,9 +292,9 @@ export const Landing: React.FC = () => {
                     <div className="flex items-center justify-between px-4 py-2.5">
                       <dt className="text-ink-muted">Status</dt>
                       <dd>
-                        <span className="chip chip-live">
+                        <span className="chip chip-demo">
                           <Check className="h-3 w-3" />
-                          Authorized
+                          Simulated demo
                         </span>
                       </dd>
                     </div>

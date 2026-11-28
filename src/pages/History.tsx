@@ -115,7 +115,7 @@ export const History: React.FC = () => {
       return (
         <span className="chip chip-demo">
           <span className="dot bg-signal-amber" />
-          Simulated receipt
+          DEMO · simulated receipt
         </span>
       );
     }
@@ -123,14 +123,14 @@ export const History: React.FC = () => {
       return (
         <span className="chip chip-danger">
           <span className="dot bg-signal-crimson" />
-          Demo · aborted
+          DEMO · failed (0.00 USDC)
         </span>
       );
     }
     return (
       <span className="chip chip-demo">
         <span className="dot bg-signal-amber" />
-        Demo · pending
+        DEMO · pending
       </span>
     );
   };
@@ -191,23 +191,25 @@ export const History: React.FC = () => {
             <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
               {metrics.liveSettledCount}
             </p>
-            <p className="mt-0.5 font-mono text-[11px] text-accent">{formatUsdc(metrics.liveVolume)}</p>
+            <p className="mt-0.5 font-mono text-[11px] text-accent">
+              {formatUsdc(metrics.liveVolume)} real
+            </p>
           </div>
           <div className="surface rounded-2xl p-4">
-            <p className="label">Simulated</p>
+            <p className="label">Simulated runs</p>
             <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
               {metrics.demoSettledCount}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-signal-amber">
-              {formatUsdc(metrics.demoVolume)}
+              0.00 USDC real ({formatUsdc(metrics.demoVolume)} sim)
             </p>
           </div>
           <div className="surface rounded-2xl p-4">
-            <p className="label">Total entries</p>
+            <p className="label">Browser entries</p>
             <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
               {metrics.totalCount}
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-muted">all statuses</p>
+            <p className="mt-0.5 text-[11px] text-ink-muted">localStorage log</p>
           </div>
           <div className="surface rounded-2xl p-4">
             <p className="label">Audio generated</p>
@@ -218,14 +220,18 @@ export const History: React.FC = () => {
           </div>
         </div>
 
-        {/* Provenance notice */}
+        {/* Provenance & localStorage notice */}
         <div className="mt-3 flex items-start gap-3 rounded-2xl border border-accent/15 bg-accent/[0.04] px-4 py-3.5 text-xs leading-relaxed text-ink-secondary">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
           <p>
-            Entries marked <span className="font-medium text-signal-mint">Confirmed on-chain</span>{' '}
-            carry verifiable Solana Devnet transaction signatures, mint, payer, merchant and request
-            IDs. Entries marked <span className="font-medium text-signal-amber">Simulated receipt</span>{' '}
-            are local, non-blockchain simulations.
+            <strong className="text-ink-primary">Browser-local provenance log:</strong> This view is
+            stored in your browser&apos;s <code className="font-mono text-ink-primary">localStorage</code>{' '}
+            and is not an independent blockchain indexer. Entries marked{' '}
+            <span className="font-medium text-signal-mint">Confirmed on-chain</span> link directly to
+            Solana Explorer (<code className="font-mono">?cluster=devnet</code>) for independent
+            verification, whereas <span className="font-medium text-signal-amber">DEMO</span> entries
+            represent local simulations (<code className="font-mono">0.00 USDC</code> real charge, no
+            on-chain transfer).
           </p>
         </div>
 
@@ -343,15 +349,17 @@ export const History: React.FC = () => {
                     </div>
 
                     <div className="flex shrink-0 items-baseline justify-between gap-4 sm:flex-col sm:items-end sm:gap-1">
-                      <span className="font-mono text-sm text-ink-primary">
-                        {tx.status === 'DEMO_COMPLETED' ||
-                        tx.status === 'LIVE_COMPLETED' ||
-                        tx.status === 'LIVE_FAILED'
-                          ? formatUsdc(tx.amountUsdc)
-                          : '0.00 USDC'}
+                      <span
+                        className={`font-mono text-sm ${
+                          isLiveOnChain ? 'text-ink-primary' : 'text-signal-amber'
+                        }`}
+                      >
+                        {isLiveOnChain ? formatUsdc(tx.amountUsdc) : '0.00 USDC real'}
                       </span>
                       <span className="text-[11px] text-ink-muted">
-                        {isLiveOnChain ? 'On-chain SPL USDC' : `Simulated quote ${formatUsdc(tx.amountUsdc)}`}
+                        {isLiveOnChain
+                          ? 'On-chain Devnet USDC'
+                          : `Simulated quote ${formatUsdc(tx.amountUsdc)}`}
                       </span>
                     </div>
                   </div>
@@ -406,17 +414,26 @@ export const History: React.FC = () => {
                   {/* Expanded detail */}
                   {isExpanded && (
                     <div className="surface-inset mt-4 animate-reveal-up space-y-4 rounded-2xl p-4 sm:p-5">
-                      {isLiveOnChain && (
+                      {isLiveOnChain ? (
                         <dl className="grid gap-x-6 gap-y-2.5 text-xs sm:grid-cols-2">
                           {[
                             { k: 'Solana signature', v: tx.txSignature, accent: true, full: true },
+                            {
+                              k: 'Settlement status',
+                              v:
+                                tx.status === 'LIVE_FAILED'
+                                  ? 'Confirmed on Solana Devnet · Post-settlement AI error'
+                                  : 'Confirmed on Solana Devnet (x402 PAYMENT-RESPONSE)',
+                            },
+                            { k: 'Timestamp', v: formatDateTime(tx.createdAt) },
+                            { k: 'Amount settled', v: `${formatUsdc(tx.amountUsdc)} (SPL USDC)` },
                             { k: 'Request ID', v: tx.requestId ?? '—' },
                             {
                               k: 'Payer wallet',
                               v: tx.payerWallet ? truncateAddress(tx.payerWallet, 10, 8) : '—',
                             },
                             {
-                              k: 'Merchant wallet',
+                              k: 'Merchant recipient',
                               v: tx.merchantWallet ? truncateAddress(tx.merchantWallet, 10, 8) : '—',
                             },
                             {
@@ -440,9 +457,41 @@ export const History: React.FC = () => {
                             </div>
                           ))}
                         </dl>
+                      ) : (
+                        <dl className="grid gap-x-6 gap-y-2.5 text-xs sm:grid-cols-2">
+                          {[
+                            {
+                              k: 'Simulated reference',
+                              v: tx.txHashPlaceholder,
+                              full: true,
+                            },
+                            {
+                              k: 'Real charge',
+                              v: `0.00 USDC (${formatUsdc(tx.amountUsdc)} simulated quote)`,
+                              amber: true,
+                            },
+                            {
+                              k: 'On-chain transfer',
+                              v: 'None (simulated off-chain demo receipt)',
+                            },
+                            { k: 'Timestamp', v: formatDateTime(tx.createdAt) },
+                            { k: 'Storage scope', v: 'Browser localStorage only' },
+                          ].map((row) => (
+                            <div key={row.k} className={row.full ? 'sm:col-span-2' : ''}>
+                              <dt className="text-ink-muted">{row.k}</dt>
+                              <dd
+                                className={`mt-0.5 break-all font-mono text-[11px] ${
+                                  row.amber ? 'text-signal-amber' : 'text-ink-primary'
+                                }`}
+                              >
+                                {row.v}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
                       )}
 
-                      <div className={`space-y-3 ${isLiveOnChain ? 'border-t border-white/[0.05] pt-4' : ''}`}>
+                      <div className="space-y-3 border-t border-white/[0.05] pt-4">
                         <p className="text-sm leading-relaxed text-ink-primary">{tx.answerSummary}</p>
                         {tx.answerBody?.map((para, idx) => (
                           <p key={idx} className="text-sm leading-relaxed text-ink-muted">

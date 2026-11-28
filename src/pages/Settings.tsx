@@ -262,25 +262,41 @@ export const Settings: React.FC = () => {
                 </button>
               </div>
 
-              <div className="surface-inset mt-3 flex flex-col justify-between gap-2 rounded-2xl px-4 py-3 sm:flex-row sm:items-center">
-                <span className="inline-flex items-center gap-2 text-xs text-ink-secondary">
-                  <Lock className="h-3.5 w-3.5 text-ink-muted" />
-                  Server-side settlement gate{' '}
-                  <code className="hidden font-mono text-[11px] text-ink-muted md:inline">
-                    X402_LIVE_SETTLEMENT_ENABLED
-                  </code>
-                </span>
-                <span
-                  className={`chip self-start sm:self-auto ${
-                    backendStatus?.config?.features.livePaymentsEnabled ? 'chip-success' : 'chip-demo'
-                  }`}
-                >
-                  {backendStatus === null
-                    ? 'Checking Worker…'
-                    : backendStatus.config?.features.livePaymentsEnabled
-                      ? 'Enabled · Solana Devnet'
-                      : 'Disabled on Worker (demo safe)'}
-                </span>
+              <div className="surface-inset mt-3 rounded-2xl px-4 py-3.5 text-xs">
+                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                  <span className="inline-flex items-center gap-2 text-ink-secondary">
+                    <Lock className="h-3.5 w-3.5 text-ink-muted" />
+                    Server-side settlement gate{' '}
+                    <code className="hidden font-mono text-[11px] text-ink-muted md:inline">
+                      X402_LIVE_SETTLEMENT_ENABLED
+                    </code>
+                  </span>
+                  <span
+                    className={`chip self-start sm:self-auto ${
+                      backendStatus?.config?.features.livePaymentsEnabled
+                        ? 'chip-success'
+                        : 'chip-demo'
+                    }`}
+                  >
+                    {backendStatus === null
+                      ? 'Checking Worker…'
+                      : backendStatus.config?.features.livePaymentsEnabled
+                        ? 'Enabled · Solana Devnet'
+                        : 'Disabled on Worker (demo safe)'}
+                  </span>
+                </div>
+                {!backendStatus?.config?.features.livePaymentsEnabled && (
+                  <p className="mt-2.5 border-t border-white/[0.05] pt-2.5 leading-relaxed text-ink-muted">
+                    <strong className="text-ink-secondary">Why live settlement is disabled:</strong>{' '}
+                    The public deployment intentionally keeps{' '}
+                    <code className="font-mono text-ink-secondary">
+                      X402_LIVE_SETTLEMENT_ENABLED=&quot;false&quot;
+                    </code>{' '}
+                    so anyone can test Gemini briefings, ElevenLabs audio, Phantom Devnet RPC
+                    balances, and live <code className="font-mono">x402.org/facilitator</code> HTTP
+                    402 quotes with zero risk of unintended token transfers.
+                  </p>
+                )}
               </div>
 
               {/* Worker API status */}
@@ -604,7 +620,7 @@ export const Settings: React.FC = () => {
               {/* Preferred demo adapter */}
               {settings.walletAdapterMode !== 'PHANTOM_DEVNET' && (
                 <div>
-                  <p className="label">Preferred demo adapter</p>
+                  <p className="label">Preferred simulated wallet persona</p>
                   <div role="group" aria-label="Preferred demo adapter" className="segmented mt-2.5">
                     {WALLET_PROVIDERS.map((provider) => (
                       <button
@@ -613,13 +629,13 @@ export const Settings: React.FC = () => {
                         aria-pressed={settings.preferredWallet === provider}
                         onClick={() => {
                           updatePreferredWallet(provider);
-                          notifySaved(`Preferred adapter set to ${provider}`);
+                          notifySaved(`Simulated wallet persona set to ${provider}`);
                         }}
                         className={`segmented-item ${
                           settings.preferredWallet === provider ? 'segmented-item-active' : ''
                         }`}
                       >
-                        {provider}
+                        {provider} (Sim)
                       </button>
                     ))}
                   </div>

@@ -749,16 +749,16 @@ export const Workspace: React.FC = () => {
               {usageInsights.liveSettledCount}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-accent">
-              {formatUsdc(usageInsights.liveSpend)}
+              {formatUsdc(usageInsights.liveSpend)} real
             </p>
           </div>
           <div className="surface rounded-2xl p-4">
-            <p className="label">Simulated</p>
+            <p className="label">Simulated runs</p>
             <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
               {usageInsights.demoSettledCount}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-signal-amber">
-              {formatUsdc(usageInsights.demoSpend)}
+              0.00 USDC real ({formatUsdc(usageInsights.demoSpend)} sim)
             </p>
           </div>
           <div className="surface rounded-2xl p-4">
@@ -773,13 +773,13 @@ export const Workspace: React.FC = () => {
             className="surface group flex flex-col justify-between rounded-2xl p-4 transition-colors hover:border-white/15"
           >
             <div className="flex items-center justify-between">
-              <p className="label">Ledger</p>
+              <p className="label">Browser ledger</p>
               <ArrowUpRight className="h-4 w-4 text-ink-muted transition-all group-hover:-translate-y-px group-hover:translate-x-px group-hover:text-accent" />
             </div>
             <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
               {transactions.length}
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-muted">entries</p>
+            <p className="mt-0.5 text-[11px] text-ink-muted">local entries</p>
           </Link>
         </div>
 
@@ -821,6 +821,7 @@ export const Workspace: React.FC = () => {
             <AnswerPanel
               answer={answer}
               voiceResult={voiceResult}
+              authorization={authorization}
               audioNotice={audioNotice}
               autoPlay={settings.playback.autoPlayResponses}
               regeneratingVoice={regeneratingVoice}
@@ -887,7 +888,9 @@ export const Workspace: React.FC = () => {
                       <span>{item.voiceName}</span>
                       <span className="font-mono">{formatDuration(item.durationSeconds)}</span>
                       <span className="font-mono text-ink-secondary">
-                        {formatUsdc(item.amountUsdc)}
+                        {item.status === 'LIVE_COMPLETED'
+                          ? formatUsdc(item.amountUsdc)
+                          : '0.00 USDC'}
                       </span>
                     </div>
                   </button>

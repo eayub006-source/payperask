@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
-import { Check, Copy, Plus, RefreshCw } from 'lucide-react';
-import { AIAnswerResult, SynthesizedVoiceResult } from '../../types';
+import { Check, Copy, ExternalLink, Plus, RefreshCw } from 'lucide-react';
+import {
+  AIAnswerResult,
+  PaymentAuthorizationResult,
+  SynthesizedVoiceResult,
+} from '../../types';
+import { truncateAddress } from '../../utils/format';
 import { VoicePlayer } from '../voice/VoicePlayer';
 
 interface AnswerPanelProps {
   answer: AIAnswerResult;
   voiceResult: SynthesizedVoiceResult;
+  authorization?: PaymentAuthorizationResult | null;
   audioNotice?: string | null;
   autoPlay?: boolean;
   regeneratingVoice?: boolean;
@@ -16,6 +22,7 @@ interface AnswerPanelProps {
 export const AnswerPanel: React.FC<AnswerPanelProps> = ({
   answer,
   voiceResult,
+  authorization = null,
   audioNotice = null,
   autoPlay = false,
   regeneratingVoice = false,
@@ -23,6 +30,7 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
   onNewQuestion,
 }) => {
   const [copied, setCopied] = useState(false);
+  const isLiveSettled = authorization?.status === 'LIVE_SETTLED';
 
   const handleCopy = async () => {
     try {
@@ -62,7 +70,21 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
               Demo audio
             </span>
           )}
-          <span className="chip chip-neutral">Demo payment</span>
+          {isLiveSettled && authorization ? (
+            <a
+              href={`https://explorer.solana.com/tx/${authorization.transactionId}?cluster=devnet`}
+              target="_blank"
+              rel="noreferrer"
+              title="Verified Solana Devnet settlement signature"
+              className="chip chip-success inline-flex items-center gap-1 hover:underline"
+            >
+              <span className="dot bg-signal-mint" />
+              <span>Settled · {truncateAddress(authorization.transactionId, 5, 4)}</span>
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          ) : (
+            <span className="chip chip-demo">Demo payment (0.00 USDC)</span>
+          )}
           <span className="hidden text-xs text-ink-muted sm:inline">
             {answer.modelLabel} · {answer.latencyMs} ms
           </span>
