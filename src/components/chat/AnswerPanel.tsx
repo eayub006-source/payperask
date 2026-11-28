@@ -36,48 +36,42 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
   };
 
   return (
-    <article className="border border-border bg-canvas-elevated animate-reveal-up">
-      {/* Top Briefing Metadata & Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3.5 sm:px-6">
-        <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px]">
+    <article className="surface animate-reveal-up overflow-hidden rounded-3xl">
+      {/* Header: provenance + actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-4 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2">
           {answer.mode === 'LIVE' ? (
-            <span className="inline-flex items-center gap-1.5 border border-accent/50 bg-accent-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
-              <span className="h-1.5 w-1.5 bg-accent" />
-              LIVE GEMINI AI
+            <span className="chip chip-live">
+              <span className="dot bg-accent" />
+              Live Gemini
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 border border-border bg-canvas px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-signal-amber">
-              <span className="h-1.5 w-1.5 bg-signal-amber" />
-              SIMULATED DEMO AI
+            <span className="chip chip-demo">
+              <span className="dot bg-signal-amber" />
+              Demo answer
             </span>
           )}
           {voiceResult.mode === 'LIVE' && voiceResult.audioUrl ? (
-            <span className="inline-flex items-center gap-1.5 border border-accent/40 bg-accent-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
-              <span className="h-1.5 w-1.5 bg-accent" />
-              LIVE ELEVENLABS
+            <span className="chip chip-live">
+              <span className="dot bg-accent" />
+              Live ElevenLabs
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 border border-border bg-canvas px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-signal-amber">
-              <span className="h-1.5 w-1.5 bg-signal-amber" />
-              DEMO AUDIO
+            <span className="chip chip-demo">
+              <span className="dot bg-signal-amber" />
+              Demo audio
             </span>
           )}
-          <span className="inline-flex items-center gap-1 border border-border bg-canvas px-2 py-0.5 text-[10px] uppercase tracking-wider text-ink-muted">
-            DEMO PAYMENT
+          <span className="chip chip-neutral">Demo payment</span>
+          <span className="hidden text-xs text-ink-muted sm:inline">
+            {answer.modelLabel} · {answer.latencyMs} ms
           </span>
-          <span className="text-ink-muted">/</span>
-          <span className="text-ink-secondary">{answer.modelLabel}</span>
-          <span className="text-ink-muted">· {answer.latencyMs} ms</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 border border-border bg-canvas px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
-          >
-            {copied ? <Check className="h-3 w-3 text-accent" /> : <Copy className="h-3 w-3" />}
-            <span>{copied ? 'Copied' : 'Copy Text'}</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={handleCopy} className="btn-ghost">
+            {copied ? <Check className="h-3.5 w-3.5 text-accent" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
 
           {onRegenerateVoice && (
@@ -86,68 +80,60 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
               disabled={regeneratingVoice}
               onClick={onRegenerateVoice}
               title="Re-synthesize audio using the currently selected voice channel without a new payment"
-              className="inline-flex items-center gap-1.5 border border-border bg-canvas px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary disabled:opacity-50"
+              className="btn-ghost"
             >
-              <RefreshCw className={`h-3 w-3 ${regeneratingVoice ? 'animate-spin text-accent' : ''}`} />
-              <span>{regeneratingVoice ? 'Rendering...' : 'Re-Voice'}</span>
+              <RefreshCw className={`h-3.5 w-3.5 ${regeneratingVoice ? 'animate-spin text-accent' : ''}`} />
+              <span>{regeneratingVoice ? 'Rendering…' : 'Re-voice'}</span>
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onNewQuestion}
-            className="inline-flex items-center gap-1.5 bg-accent px-3.5 py-1.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover"
-          >
+          <button type="button" onClick={onNewQuestion} className="btn-primary btn-sm">
             <Plus className="h-3.5 w-3.5" />
-            New Ask
+            New question
           </button>
         </div>
       </div>
 
-      <div className="p-5 sm:p-6 space-y-6">
+      <div className="space-y-7 p-5 sm:p-7">
         {audioNotice && (
           <div
             role="status"
-            className="border-l-2 border-signal-amber bg-canvas px-4 py-3 font-mono text-xs text-signal-amber"
+            className="rounded-xl border border-signal-amber/25 bg-signal-amber/[0.06] px-4 py-3 text-xs leading-relaxed text-signal-amber"
           >
-            AUDIO CHANNEL DIAGNOSTIC // {audioNotice}
+            <span className="font-medium">Audio notice: </span>
+            {audioNotice}
           </div>
         )}
 
-        {/* Audio Master Transport */}
         <VoicePlayer voiceResult={voiceResult} autoPlay={autoPlay} />
 
-        {/* Editorial Thesis Lead */}
-        <div className="border-l-2 border-accent pl-4 sm:pl-5">
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
-            Executive Thesis
-          </p>
-          <p className="mt-1.5 font-display text-base font-medium leading-snug text-ink-primary sm:text-lg">
+        {/* Summary lead */}
+        <div>
+          <p className="text-xs font-medium text-accent">Summary</p>
+          <p className="mt-2 font-display text-lg font-normal leading-snug tracking-[-0.01em] text-ink-primary sm:text-xl">
             {answer.summary}
           </p>
         </div>
 
-        {/* Analytical Body */}
-        <div className="space-y-4 text-sm leading-[1.75] text-ink-secondary sm:text-[15px]">
+        {/* Body */}
+        <div className="max-w-3xl space-y-4 text-[15px] leading-[1.75] text-ink-secondary">
           {answer.bodyParagraphs.map((paragraph, idx) => (
             <p key={idx}>{paragraph}</p>
           ))}
         </div>
 
-        {/* Structured Key Points */}
+        {/* Key takeaways */}
         {answer.keyTakeaways.length > 0 && (
-          <div className="border-t border-border-subtle pt-5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-              Key Takeaways
-            </p>
-            <ul className="mt-3 grid gap-2.5 sm:grid-cols-3">
+          <div className="border-t border-white/[0.06] pt-6">
+            <p className="label">Key takeaways</p>
+            <ul className="mt-3 grid gap-3 sm:grid-cols-3">
               {answer.keyTakeaways.map((point, idx) => (
                 <li
                   key={idx}
-                  className="border border-border-subtle bg-canvas p-3.5 text-xs leading-relaxed text-ink-secondary"
+                  className="surface-inset rounded-2xl p-4 text-sm leading-relaxed text-ink-secondary"
                 >
-                  <span className="mb-1.5 block font-mono text-[10px] text-accent">
-                    0{idx + 1}
+                  <span className="mb-2 flex h-6 w-6 items-center justify-center rounded-full bg-accent/10 font-mono text-[11px] text-accent">
+                    {idx + 1}
                   </span>
                   {point}
                 </li>
@@ -156,14 +142,14 @@ export const AnswerPanel: React.FC<AnswerPanelProps> = ({
           </div>
         )}
 
-        {/* Provenance & payment separation footnote */}
-        <div
-          className={`border-t border-border-subtle pt-3 font-mono text-[11px] ${
+        {/* Provenance footnote */}
+        <p
+          className={`border-t border-white/[0.06] pt-4 text-xs leading-relaxed ${
             answer.mode === 'LIVE' ? 'text-ink-secondary' : 'text-ink-muted'
           }`}
         >
           {answer.simulatedNotice}
-        </div>
+        </p>
       </div>
     </article>
   );

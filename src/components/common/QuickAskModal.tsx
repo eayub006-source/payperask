@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Search, Terminal, X } from 'lucide-react';
+import { ArrowRight, CornerDownLeft, Search, X } from 'lucide-react';
 import { CURATED_PROMPTS } from '../../data/mockData';
 import { formatUsdc, QUESTION_PRICE_USDC } from '../../utils/format';
 
@@ -65,101 +65,98 @@ export const QuickAskModal: React.FC<QuickAskModalProps> = ({ open, onClose }) =
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Quick Ask Console"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-4 pt-[12vh] backdrop-blur-sm"
+      aria-label="Quick Ask"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[#05040a]/70 px-4 pt-[12vh] backdrop-blur-md"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl border border-border-strong bg-canvas-elevated shadow-2xl animate-reveal-up">
-        {/* Input bar */}
-        <form onSubmit={handleFormSubmit} className="border-b border-border">
-          <div className="flex items-center justify-between border-b border-border-subtle px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-            <span className="inline-flex items-center gap-2">
-              <Terminal className="h-3 w-3 text-accent" />
-              QUICK ASK DISPATCH
-            </span>
-            <span className="text-accent">{formatUsdc(QUESTION_PRICE_USDC)} / QUERY</span>
-          </div>
-
-          <div className="flex items-center gap-3 px-4 py-3.5">
-            <Search className="h-4 w-4 shrink-0 text-ink-muted" />
+      <div className="surface w-full max-w-2xl animate-reveal-up overflow-hidden rounded-3xl !bg-canvas-elevated/95 shadow-[0_40px_120px_-30px_rgba(124,58,237,0.45)]">
+        {/* Input */}
+        <form onSubmit={handleFormSubmit} className="border-b border-white/[0.06]">
+          <div className="flex items-center gap-3 px-5 py-4">
+            <Search className="h-5 w-5 shrink-0 text-ink-muted" />
             <input
               ref={inputRef}
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Type any question or filter curated prompts..."
-              className="w-full bg-transparent text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none"
+              placeholder="Ask anything, or search the prompt library…"
+              className="w-full bg-transparent text-base text-ink-primary placeholder:text-ink-muted focus:outline-none"
             />
-            {draft.trim() && (
-              <button
-                type="submit"
-                className="inline-flex shrink-0 items-center gap-1.5 bg-accent px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-canvas transition-colors hover:bg-accent-hover"
-              >
-                Open
+            {draft.trim() ? (
+              <button type="submit" className="btn-primary btn-sm shrink-0">
+                Open in studio
                 <ArrowRight className="h-3 w-3" />
               </button>
+            ) : (
+              <span className="chip chip-neutral shrink-0 font-mono">
+                {formatUsdc(QUESTION_PRICE_USDC)}
+              </span>
             )}
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Quick Ask"
-              className="p-1 text-ink-muted hover:text-ink-primary"
+              className="icon-btn h-7 w-7 border-transparent bg-transparent"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </form>
 
-        {/* Prompt suggestions */}
-        <div className="divide-y divide-border-subtle">
-          <div className="px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-            Curated Briefings
-          </div>
-          {filteredPrompts.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => launchWithQuestion(item.question)}
-              className="group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-canvas-panel"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-accent">
-                    {item.category}
-                  </span>
-                  <span className="text-xs font-medium text-ink-primary">{item.label}</span>
+        {/* Suggestions */}
+        <div className="p-2">
+          <p className="px-3 pb-1.5 pt-2 text-xs text-ink-muted">Suggested questions</p>
+          {filteredPrompts.length === 0 ? (
+            <p className="px-3 py-6 text-center text-sm text-ink-muted">
+              No matching prompts. Press Enter to ask your own question.
+            </p>
+          ) : (
+            filteredPrompts.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => launchWithQuestion(item.question)}
+                className="group flex w-full items-start justify-between gap-4 rounded-2xl px-3 py-3 text-left transition-colors hover:bg-white/[0.05]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-ink-primary">{item.label}</span>
+                    <span className="chip chip-neutral !py-0 text-[10px]">{item.category}</span>
+                  </div>
+                  <p className="mt-1 truncate text-xs text-ink-muted">{item.question}</p>
                 </div>
-                <p className="mt-1 truncate text-xs text-ink-secondary">{item.question}</p>
-              </div>
-              <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
-            </button>
-          ))}
+                <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-ink-muted opacity-0 transition-all group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100" />
+              </button>
+            ))
+          )}
         </div>
 
-        {/* Shortcut legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-canvas px-4 py-2.5 font-mono text-[10px] text-ink-muted">
+        {/* Footer legend */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] bg-black/20 px-5 py-3 text-[11px] text-ink-muted">
           <div className="flex flex-wrap items-center gap-4">
-            <span>
-              <kbd className="border border-border px-1.5 py-0.5 text-ink-secondary">Enter</kbd> Load
-              in Studio
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="kbd">
+                <CornerDownLeft className="h-2.5 w-2.5" />
+              </kbd>
+              Open in studio
             </span>
-            <span>
-              <kbd className="border border-border px-1.5 py-0.5 text-ink-secondary">Esc</kbd>{' '}
-              Dismiss
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="kbd">Esc</kbd>
+              Close
             </span>
           </div>
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="hidden items-center gap-1 sm:flex">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 navigate('/history');
               }}
-              className="hover:text-ink-primary"
+              className="btn-ghost !px-2 !py-1 text-[11px]"
             >
-              Ledger →
+              Ledger
             </button>
             <button
               type="button"
@@ -167,9 +164,9 @@ export const QuickAskModal: React.FC<QuickAskModalProps> = ({ open, onClose }) =
                 onClose();
                 navigate('/settings');
               }}
-              className="hover:text-ink-primary"
+              className="btn-ghost !px-2 !py-1 text-[11px]"
             >
-              Settings →
+              Settings
             </button>
           </div>
         </div>

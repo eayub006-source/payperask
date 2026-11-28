@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Loader2, Play, Square } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Loader2, Play, Square } from 'lucide-react';
 import { CURATED_PROMPTS, PROMPT_CATEGORIES, PromptCategory } from '../../data/mockData';
 import { useApp } from '../../hooks/useAppContext';
 import { useVoiceAudition } from '../../hooks/useVoiceAudition';
@@ -56,27 +56,20 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   const categoryPrompts = CURATED_PROMPTS.filter((p) => p.category === activeCategory);
 
   return (
-    <div className="space-y-8">
-      {/* Main Studio Console Input */}
-      <div className="border border-border bg-canvas-elevated transition-colors focus-within:border-border-strong">
-        {/* Top Metering Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3 sm:px-6">
-          <label
-            htmlFor="question-input"
-            className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-secondary"
-          >
-            01 // QUESTION DISPATCH
-          </label>
-          <div className="flex items-center gap-3 font-mono text-[11px]">
-            <span className="text-ink-muted">METERED RATE</span>
-            <span className="border border-accent/40 bg-accent-muted px-2 py-0.5 font-semibold text-accent">
+    <div className="space-y-10">
+      {/* Composer */}
+      <div className="surface overflow-hidden rounded-3xl transition-shadow duration-300 focus-within:shadow-glow-lg">
+        {/* Question input */}
+        <div className="px-5 pb-4 pt-5 sm:px-7 sm:pt-6">
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="question-input" className="text-sm font-medium text-ink-primary">
+              Your question
+            </label>
+            <span className="chip chip-live font-mono">
               {formatUsdc(QUESTION_PRICE_USDC)}
             </span>
           </div>
-        </div>
 
-        {/* Prompt Textarea */}
-        <div className="p-4 sm:p-6">
           <textarea
             id="question-input"
             rows={4}
@@ -84,28 +77,26 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
             value={question}
             onChange={(e) => onChangeQuestion(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Enter a technical, economic, or research question..."
-            className="w-full resize-none bg-transparent font-sans text-base leading-relaxed text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-60 sm:text-lg"
+            placeholder="Ask a technical, economic or research question…"
+            className="mt-3 w-full resize-none bg-transparent text-lg font-light leading-relaxed text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-60 sm:text-xl"
           />
 
           {validationError && (
             <p
               role="alert"
-              className="mt-3 border-l-2 border-signal-crimson pl-3 font-mono text-xs text-signal-crimson"
+              className="mt-2 rounded-lg border border-signal-crimson/25 bg-signal-crimson/[0.06] px-3 py-2 text-xs text-signal-crimson"
             >
               {validationError}
             </p>
           )}
         </div>
 
-        {/* Voice Profile Channel Selector */}
-        <div className="border-t border-border-subtle bg-canvas/55 px-4 py-4 sm:px-6">
-          <div className="mb-2.5 flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-              02 // VOICE CHANNEL (ELEVENLABS NEURAL PROFILES)
-            </span>
-            <span className="hidden sm:inline font-mono text-[10px] text-ink-muted">
-              Click play to audition real ElevenLabs speech (cached)
+        {/* Voice selector */}
+        <div className="border-t border-white/[0.06] bg-black/20 px-5 py-4 sm:px-7">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-ink-secondary">Voice</span>
+            <span className="hidden text-[11px] text-ink-muted sm:inline">
+              Press play to hear a real ElevenLabs sample (cached)
             </span>
           </div>
 
@@ -117,31 +108,32 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
               return (
                 <div
                   key={voice.id}
-                  className={`flex items-center justify-between border px-3 py-2 transition-colors ${
+                  className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 transition-all duration-200 ${
                     isSelected
-                      ? 'border-accent bg-accent-muted'
-                      : 'border-border-subtle bg-canvas hover:border-border'
+                      ? 'border-accent/40 bg-accent/[0.08] shadow-[0_0_0_1px_rgba(167,139,250,0.15),0_8px_24px_-12px_rgba(124,58,237,0.6)]'
+                      : 'border-white/[0.06] bg-white/[0.02] hover:border-white/15'
                   }`}
                 >
                   <button
                     type="button"
                     disabled={disabled}
                     onClick={() => onChangeVoice(voice.id)}
-                    className="min-w-0 flex-1 text-left focus:outline-none disabled:opacity-60"
+                    aria-pressed={isSelected}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus:outline-none disabled:opacity-60"
                   >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`h-1.5 w-1.5 shrink-0 ${
-                          isSelected ? 'bg-accent' : 'bg-border-strong'
-                        }`}
-                      />
-                      <span className="font-display text-xs font-semibold text-ink-primary">
-                        {voice.name}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 truncate font-mono text-[10px] text-ink-muted">
-                      {voice.tone}
-                    </p>
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+                        isSelected
+                          ? 'bg-gradient-to-br from-brand-300 to-brand-600 text-white'
+                          : 'bg-white/[0.06] text-ink-secondary'
+                      }`}
+                    >
+                      {voice.name.charAt(0)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-ink-primary">{voice.name}</span>
+                      <span className="block truncate text-[11px] text-ink-muted">{voice.tone}</span>
+                    </span>
                   </button>
 
                   <button
@@ -160,10 +152,10 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                         ? `Stop ${voice.name} voice audition`
                         : `Audition ${voice.name} real ElevenLabs voice`
                     }
-                    className={`ml-2 flex h-7 w-7 shrink-0 items-center justify-center border transition-colors disabled:opacity-50 ${
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors disabled:opacity-50 ${
                       isPlayingSample || isLoadingSample
-                        ? 'border-accent bg-accent text-canvas'
-                        : 'border-border-subtle bg-canvas-elevated text-ink-secondary hover:border-accent hover:text-accent'
+                        ? 'border-accent/60 bg-accent text-canvas'
+                        : 'border-white/[0.08] bg-white/[0.03] text-ink-secondary hover:border-accent/50 hover:text-accent'
                     }`}
                   >
                     {isLoadingSample ? (
@@ -171,7 +163,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                     ) : isPlayingSample ? (
                       <Square className="h-2.5 w-2.5 fill-current" />
                     ) : (
-                      <Play className="h-3 w-3 fill-current" />
+                      <Play className="ml-px h-3 w-3 fill-current" />
                     )}
                   </button>
                 </div>
@@ -182,24 +174,24 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
           {auditionError && (
             <p
               role="alert"
-              className="mt-2.5 border-l-2 border-signal-amber pl-3 font-mono text-[11px] text-signal-amber"
+              className="mt-3 rounded-lg border border-signal-amber/25 bg-signal-amber/[0.06] px-3 py-2 text-[11px] text-signal-amber"
             >
-              VOICE AUDITION NOTICE // {auditionError}
+              Voice sample unavailable: {auditionError}
             </p>
           )}
         </div>
 
-        {/* Action Transport Bar */}
-        <div className="flex flex-col justify-between gap-3 border-t border-border bg-canvas px-4 py-3.5 sm:flex-row sm:items-center sm:px-6">
+        {/* Action bar */}
+        <div className="flex flex-col justify-between gap-3 border-t border-white/[0.06] px-5 py-4 sm:flex-row sm:items-center sm:px-7">
           <MicRecorderSimulator
             disabled={disabled}
             onTranscriptCaptured={(transcript) => onChangeQuestion(transcript)}
           />
 
           <div className="flex items-center justify-between gap-4 sm:justify-end">
-            <span className="hidden lg:inline font-mono text-[11px] text-ink-muted">
-              <kbd className="border border-border px-1.5 py-0.5 text-ink-secondary">⌘</kbd> +{' '}
-              <kbd className="border border-border px-1.5 py-0.5 text-ink-secondary">Enter</kbd>
+            <span className="hidden items-center gap-1 text-[11px] text-ink-muted lg:inline-flex">
+              <kbd className="kbd">⌘</kbd>
+              <kbd className="kbd">Enter</kbd>
             </span>
 
             <button
@@ -209,27 +201,31 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                 stopAudition();
                 onSubmitQuestion();
               }}
-              className="group inline-flex w-full sm:w-auto items-center justify-center gap-2.5 bg-accent px-5 py-2.5 font-display text-xs font-semibold uppercase tracking-wider text-canvas transition-all hover:bg-accent-hover active:translate-y-px disabled:opacity-50"
+              className="btn-primary group w-full sm:w-auto"
             >
+              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>
                 {submitting
-                  ? 'Preparing 402 Quote...'
-                  : `Review & Ask · ${formatUsdc(QUESTION_PRICE_USDC)}`}
+                  ? 'Preparing quote…'
+                  : `Review & ask · ${formatUsdc(QUESTION_PRICE_USDC)}`}
               </span>
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              {!submitting && (
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              )}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Categorized Prompt Library */}
-      <section aria-label="Curated Prompt Library" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-            PROMPT LIBRARY // SELECT TEMPLATE
-          </span>
+      {/* Prompt library */}
+      <section aria-label="Prompt library" className="space-y-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-sm font-medium text-ink-primary">Prompt library</h2>
+            <p className="mt-0.5 text-xs text-ink-muted">Start from a curated question.</p>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="segmented max-w-full overflow-x-auto">
             {PROMPT_CATEGORIES.map((category) => {
               const active = category === activeCategory;
               return (
@@ -238,11 +234,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                   type="button"
                   disabled={disabled}
                   onClick={() => setActiveCategory(category)}
-                  className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
-                    active
-                      ? 'border border-accent/50 bg-accent-muted text-accent'
-                      : 'border border-transparent text-ink-muted hover:text-ink-primary'
-                  }`}
+                  className={`segmented-item ${active ? 'segmented-item-active' : ''}`}
                 >
                   {category}
                 </button>
@@ -251,22 +243,22 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
           </div>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           {categoryPrompts.map((item) => (
             <button
               key={item.id}
               type="button"
               disabled={disabled}
               onClick={() => onChangeQuestion(item.question)}
-              className="group flex flex-col justify-between border border-border-subtle bg-canvas-elevated p-3.5 text-left transition-colors hover:border-border-strong disabled:opacity-50"
+              className="group surface flex flex-col justify-between rounded-2xl p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/15 disabled:opacity-50 disabled:hover:translate-y-0"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-display text-xs font-semibold text-ink-primary group-hover:text-accent transition-colors">
+                <span className="text-sm font-medium text-ink-primary transition-colors group-hover:text-accent">
                   {item.label}
                 </span>
-                <span className="font-mono text-[10px] text-ink-muted">LOAD →</span>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-ink-muted transition-all group-hover:-translate-y-px group-hover:translate-x-px group-hover:text-accent" />
               </div>
-              <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-ink-secondary">
+              <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-ink-muted">
                 {item.question}
               </p>
             </button>

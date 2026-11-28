@@ -5,47 +5,48 @@ import { ModeBadge } from '../common/ModeBadge';
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="border-t border-border-subtle bg-canvas">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <div className="grid gap-8 md:grid-cols-12 md:items-start">
-          <div className="space-y-3 md:col-span-6">
-            <div className="flex flex-wrap items-center gap-3">
-              <BrandLogo />
-              <ModeBadge showDetail />
-            </div>
-            <p className="max-w-md text-xs leading-relaxed text-ink-muted">
-              Pay-per-question voice briefings built around Solana x402 V2 micropayments, Google
-              Gemini synthesis, and ElevenLabs voice generation. Currently running with local
-              simulation providers—no real funds or API keys are active.
+    <footer className="relative border-t border-white/[0.06] bg-canvas">
+      <div aria-hidden="true" className="hairline-x absolute inset-x-0 top-0 h-px" />
+      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+        <div className="grid gap-10 md:grid-cols-12">
+          <div className="space-y-4 md:col-span-6">
+            <BrandLogo />
+            <p className="max-w-sm text-sm leading-relaxed text-ink-muted">
+              Pay-per-question voice briefings. Solana x402 micropayments, Google Gemini answers
+              and ElevenLabs voices, with no account and no subscription.
             </p>
+            <ModeBadge showDetail />
           </div>
 
-          <div className="flex flex-col justify-between gap-6 sm:flex-row md:col-span-6 md:justify-end md:gap-12">
-            <div className="space-y-2">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                Application
-              </p>
-              <div className="flex flex-col gap-1.5 text-xs text-ink-secondary">
+          <div className="grid grid-cols-2 gap-8 md:col-span-6 md:justify-items-end">
+            <div className="space-y-3">
+              <p className="text-xs font-medium text-ink-primary">Product</p>
+              <div className="flex flex-col gap-2 text-sm text-ink-muted">
                 <Link to="/app" className="transition-colors hover:text-ink-primary">
-                  Audio Studio
+                  Studio
                 </Link>
                 <Link to="/history" className="transition-colors hover:text-ink-primary">
-                  Transaction Ledger
+                  Ledger
                 </Link>
                 <Link to="/settings" className="transition-colors hover:text-ink-primary">
-                  System Settings
+                  Settings
                 </Link>
               </div>
             </div>
 
-            <div className="space-y-2">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                Unit Rate
+            <div className="space-y-3">
+              <p className="text-xs font-medium text-ink-primary">Pricing</p>
+              <p className="font-mono text-sm text-ink-primary">
+                0.20 <span className="text-ink-muted">USDC</span>
               </p>
-              <p className="font-mono text-sm font-medium text-ink-primary">0.20 USDC</p>
-              <p className="font-mono text-[11px] text-ink-muted">Solana Devnet · SPL</p>
+              <p className="text-sm text-ink-muted">per question · Solana Devnet</p>
             </div>
           </div>
+        </div>
+
+        <div className="mt-12 flex flex-col justify-between gap-2 border-t border-white/[0.06] pt-6 text-xs text-ink-muted sm:flex-row">
+          <span>© {new Date().getFullYear()} PayPerAsk</span>
+          <span>Private keys never leave your wallet. API keys stay on the server.</span>
         </div>
       </div>
     </footer>

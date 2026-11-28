@@ -19,9 +19,12 @@ export const AppShell: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
+    <div className="relative flex min-h-screen flex-col bg-canvas text-ink-primary">
+      {/* Global film grain */}
+      <div aria-hidden="true" className="grain pointer-events-none fixed inset-0 z-[60]" />
+
       <Navbar onOpenQuickAsk={() => setQuickAskOpen(true)} />
-      <main className="flex-1">
+      <main className="relative flex-1">
         <Outlet />
       </main>
       <Footer />

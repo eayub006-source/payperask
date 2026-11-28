@@ -7,6 +7,10 @@ interface ModeBadgeProps {
   showDetail?: boolean;
 }
 
+const label = (mode: RuntimeMode) => (mode === 'LIVE' ? 'Live' : 'Demo');
+
+const Divider = () => <span className="h-3 w-px bg-white/15" aria-hidden="true" />;
+
 export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }) => {
   const { settings, backendCapabilities } = useApp();
   const requestedPaymentMode = mode ?? settings.paymentRailMode ?? settings.runtimeMode;
@@ -26,25 +30,28 @@ export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }
   const effectiveAiMode: RuntimeMode =
     requestedAiMode === 'LIVE' && backendLiveAiAvailable ? 'LIVE' : 'DEMO';
 
-  // Never display PAY: LIVE unless the Worker explicitly confirms X402_LIVE_SETTLEMENT_ENABLED=true
+  // Never display "Pay: Live" unless the Worker explicitly confirms X402_LIVE_SETTLEMENT_ENABLED=true
   const isTrulyLivePayment =
     requestedPaymentMode === 'LIVE' && backendLiveSettlementEnabled;
   const isQuoteOnlyLiveRail =
     requestedPaymentMode === 'LIVE' && !backendLiveSettlementEnabled;
 
+  const base =
+    'inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md';
+
   if (isTrulyLivePayment) {
     return (
       <span
         title="Solana Devnet x402 V2 LIVE settlement enabled on Cloudflare Worker (X402_LIVE_SETTLEMENT_ENABLED=true)."
-        className="inline-flex items-center gap-2 border border-accent/50 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.11em] text-accent"
+        className={`${base} border-accent/30 bg-accent/10 text-accent`}
       >
-        <span className="h-1.5 w-1.5 bg-accent" />
+        <span className="dot bg-signal-mint shadow-[0_0_8px_rgba(110,231,197,0.8)]" />
         <span className={effectiveAiMode === 'LIVE' ? 'text-accent' : 'text-signal-amber'}>
-          AI: {effectiveAiMode}
+          AI {label(effectiveAiMode)}
         </span>
-        <span className="text-ink-muted">·</span>
-        <span>PAY: LIVE</span>
-        <span className="hidden lg:inline text-ink-secondary">· SOLANA DEVNET</span>
+        <Divider />
+        <span>Pay Live</span>
+        <span className="hidden text-ink-muted lg:inline">Devnet</span>
       </span>
     );
   }
@@ -57,17 +64,17 @@ export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }
             ? 'Devnet x402 V2 quote review selected, but Worker X402_LIVE_SETTLEMENT_ENABLED is false — live settlement is locked (no real USDC can be settled).'
             : 'Verifying Cloudflare Worker x402 settlement state (/api/config)...'
         }
-        className="inline-flex items-center gap-2 border border-signal-amber/50 bg-canvas-elevated px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.11em] text-ink-primary"
+        className={`${base} border-signal-amber/25 bg-signal-amber/[0.06] text-ink-primary`}
       >
-        <span className="h-1.5 w-1.5 bg-signal-amber" />
+        <span className="dot bg-signal-amber" />
         <span className={effectiveAiMode === 'LIVE' ? 'text-accent' : 'text-ink-primary'}>
-          AI: {effectiveAiMode}
+          AI {label(effectiveAiMode)}
         </span>
-        <span className="text-ink-muted">·</span>
+        <Divider />
         <span className="text-signal-amber">
-          {backendReachable ? 'PAY: QUOTE ONLY (DEMO)' : 'PAY: QUOTE ONLY'}
+          {backendReachable ? 'Pay quote only' : 'Checking pay rail'}
         </span>
-        <span className="hidden lg:inline text-ink-secondary">· SOLANA DEVNET</span>
+        <span className="hidden text-ink-muted lg:inline">Devnet</span>
       </span>
     );
   }
@@ -76,13 +83,13 @@ export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }
     return (
       <span
         title="LIVE Gemini AI + ElevenLabs Neural TTS enabled via Cloudflare Worker secrets. Payment rail is operating in DEMO mode (0.00 real USDC charged)."
-        className="inline-flex items-center gap-2 border border-accent/50 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.11em] text-accent"
+        className={`${base} border-accent/25 bg-accent/[0.07] text-accent`}
       >
-        <span className="h-1.5 w-1.5 bg-accent" />
-        <span>AI: LIVE</span>
-        <span className="text-ink-muted">·</span>
-        <span className="text-signal-amber">PAY: DEMO</span>
-        <span className="hidden lg:inline text-ink-secondary">· SOLANA DEVNET</span>
+        <span className="dot bg-accent shadow-[0_0_8px_rgba(185,164,255,0.9)]" />
+        <span>AI Live</span>
+        <Divider />
+        <span className="text-signal-amber">Pay Demo</span>
+        <span className="hidden text-ink-muted lg:inline">Devnet</span>
       </span>
     );
   }
@@ -90,13 +97,16 @@ export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }
   return (
     <span
       title="Simulation environment: local mock providers active on Solana Devnet. No real USDC settlement or external API calls are executed."
-      className="inline-flex items-center gap-2 border border-border bg-canvas-elevated px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.11em] text-ink-secondary"
+      className={`${base} border-white/10 bg-white/[0.03] text-ink-secondary`}
     >
-      <span className="h-1.5 w-1.5 bg-signal-amber animate-pulse-subtle" />
-      <span className="text-ink-primary">AI: DEMO</span>
-      <span className="text-ink-muted">·</span>
-      <span className="text-signal-amber">PAY: DEMO</span>
-      {showDetail && <span className="hidden sm:inline text-ink-muted">· SOLANA DEVNET</span>}
+      <span className="dot bg-signal-amber animate-pulse-subtle" />
+      <span className="text-ink-primary">Demo mode</span>
+      {showDetail && (
+        <>
+          <Divider />
+          <span className="text-ink-muted">Solana Devnet</span>
+        </>
+      )}
     </span>
   );
 };

@@ -206,7 +206,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   return (
-    <div className="border border-border bg-canvas">
+    <div className="surface-inset overflow-hidden rounded-2xl">
       {/* Real HTML5 Audio Element for LIVE ElevenLabs Neural MP3 Stream */}
       {isLiveNeuralAudio && voiceResult.audioUrl && (
         <audio
@@ -244,42 +244,43 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
         />
       )}
 
-      {/* Top channel telemetry strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-2.5 font-mono text-[11px]">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-2 text-ink-primary">
-            <span
-              className={`h-2 w-2 ${
-                playing ? 'bg-accent animate-pulse-subtle' : 'bg-ink-muted'
-              }`}
-            />
-            <span className="uppercase tracking-wider">{voiceResult.voiceName}</span>
+      {/* Voice identity row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-300 via-brand-500 to-brand-800 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+            {voiceResult.voiceName.charAt(0)}
+            {playing && (
+              <span className="absolute -inset-1 animate-pulse-subtle rounded-full ring-1 ring-accent/60" />
+            )}
           </span>
-          <span className="text-ink-muted">·</span>
-          <span className="text-ink-secondary">{voiceProfile.accent}</span>
-          <span className="hidden sm:inline text-ink-muted">
-            {isLiveNeuralAudio && voiceResult.modelId
-              ? `(${voiceResult.modelId})`
-              : `(${voiceProfile.cadenceHz} Hz)`}
-          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-ink-primary">{voiceResult.voiceName}</p>
+            <p className="truncate text-xs text-ink-muted">
+              {voiceProfile.accent}
+              <span className="hidden sm:inline">
+                {' · '}
+                {isLiveNeuralAudio && voiceResult.modelId
+                  ? voiceResult.modelId
+                  : `${voiceProfile.cadenceHz} Hz`}
+              </span>
+            </p>
+          </div>
         </div>
 
         {isLiveNeuralAudio ? (
-          <span className="inline-flex items-center gap-1.5 border border-accent/40 bg-accent-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-accent">
-            <span className="h-1.5 w-1.5 bg-accent" />
-            LIVE ElevenLabs Neural Audio{voiceResult.cached ? ' · Cached' : ''}
+          <span className="chip chip-live">
+            <span className="dot bg-accent" />
+            ElevenLabs neural audio{voiceResult.cached ? ' · cached' : ''}
           </span>
         ) : (
-          <span className="text-[10px] uppercase tracking-[0.12em] text-signal-amber">
-            Simulated ElevenLabs Preview
-          </span>
+          <span className="chip chip-demo">Simulated preview</span>
         )}
       </div>
 
-      {/* Main studio transport & waveform */}
+      {/* Transport & waveform */}
       <div className="p-4 sm:p-5">
-        <div className="space-y-3 sm:space-y-0 sm:flex sm:items-center sm:gap-4">
-          <div className="flex items-center gap-3.5 sm:flex-1 sm:min-w-0">
+        <div className="space-y-3 sm:flex sm:items-center sm:gap-4 sm:space-y-0">
+          <div className="flex items-center gap-3.5 sm:min-w-0 sm:flex-1">
             <button
               type="button"
               onClick={togglePlay}
@@ -292,12 +293,12 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
                   ? 'Play ElevenLabs audio'
                   : 'Play simulated audio'
               }
-              className="flex h-11 w-11 shrink-0 items-center justify-center bg-accent text-canvas transition-transform duration-150 hover:bg-accent-hover active:scale-95"
+              className="btn-primary h-12 w-12 shrink-0 !p-0 active:scale-95"
             >
               {playing ? (
                 <Pause className="h-4 w-4 fill-current" />
               ) : (
-                <Play className="h-4 w-4 fill-current ml-0.5" />
+                <Play className="ml-0.5 h-4 w-4 fill-current" />
               )}
             </button>
 
@@ -313,8 +314,8 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border-subtle pt-3 sm:border-t-0 sm:pt-0 sm:justify-end">
-            <span className="font-mono text-xs text-ink-primary tabular-nums">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.06] pt-3 sm:justify-end sm:border-t-0 sm:pt-0">
+            <span className="font-mono text-xs tabular-nums text-ink-primary">
               {formatDuration(currentTime)}
               <span className="text-ink-muted"> / {formatDuration(duration)}</span>
             </span>
@@ -325,7 +326,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
                 onClick={handleCycleSpeed}
                 title="Cycle playback speed"
                 aria-label={`Playback speed ${speed}x. Click to change speed.`}
-                className="inline-flex h-8 items-center justify-center border border-border bg-canvas-elevated px-2.5 font-mono text-[11px] text-ink-primary transition-colors hover:border-accent"
+                className="inline-flex h-8 min-w-[3rem] items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 font-mono text-[11px] text-ink-primary transition-colors hover:border-accent/50"
               >
                 {speed}x
               </button>
@@ -335,7 +336,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
                 onClick={handleRestart}
                 title="Replay from beginning (cached locally — zero extra TTS cost)"
                 aria-label="Replay audio from beginning"
-                className="inline-flex h-8 w-8 items-center justify-center border border-border bg-canvas-elevated text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+                className="icon-btn"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -345,7 +346,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
                 onClick={() => setMuted((prev) => !prev)}
                 title={muted ? 'Unmute audio' : 'Mute audio'}
                 aria-label={muted ? 'Unmute' : 'Mute'}
-                className="inline-flex h-8 w-8 items-center justify-center border border-border bg-canvas-elevated text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+                className="icon-btn"
               >
                 {muted ? (
                   <VolumeX className="h-3.5 w-3.5 text-signal-crimson" />
@@ -358,15 +359,12 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ voiceResult, autoPlay 
         </div>
 
         {audioPlaybackError && (
-          <p className="mt-3 font-mono text-xs text-signal-crimson">{audioPlaybackError}</p>
+          <p className="mt-3 text-xs text-signal-crimson">{audioPlaybackError}</p>
         )}
 
-        {/* Progress hairline + disclosure */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2.5 text-[11px] text-ink-muted">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3 text-[11px] text-ink-muted">
           <span>{voiceResult.simulatedNotice}</span>
-          <span className="font-mono text-[10px] uppercase tracking-wider">
-            Cached locally · Unlimited free replays
-          </span>
+          <span>Cached locally · free replays</span>
         </div>
       </div>
     </div>

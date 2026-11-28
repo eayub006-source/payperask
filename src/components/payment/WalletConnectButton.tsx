@@ -13,9 +13,9 @@ import { WalletProviderName } from '../../types';
 import { formatNetworkLabel, formatUsdc, truncateAddress } from '../../utils/format';
 
 const DEMO_WALLET_OPTIONS: { name: WalletProviderName; tag: string }[] = [
-  { name: 'Phantom', tag: 'DEMO · SIM' },
-  { name: 'Solflare', tag: 'DEMO · SIM' },
-  { name: 'Backpack', tag: 'DEMO · SIM' },
+  { name: 'Phantom', tag: 'Simulated' },
+  { name: 'Solflare', tag: 'Simulated' },
+  { name: 'Backpack', tag: 'Simulated' },
 ];
 
 interface WalletConnectButtonProps {
@@ -71,6 +71,8 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
   };
 
   const isLivePhantom = wallet.mode === 'LIVE';
+  const triggerBase =
+    'inline-flex h-9 items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 text-xs font-medium text-ink-primary transition-colors hover:border-white/20 hover:bg-white/[0.07] disabled:opacity-60';
 
   return (
     <div ref={containerRef} className="relative">
@@ -78,74 +80,90 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
         <button
           type="button"
           onClick={() => setOpen((prev) => !prev)}
-          className="inline-flex items-center gap-2 border border-border bg-canvas-elevated px-2.5 sm:px-3 py-1.5 font-mono text-xs text-ink-primary transition-colors hover:border-border-strong hover:bg-canvas-panel"
+          aria-expanded={open}
+          className={triggerBase}
         >
           <span
-            className={`h-1.5 w-1.5 ${isLivePhantom ? 'bg-accent' : 'bg-signal-amber'}`}
+            className={`dot ${
+              isLivePhantom
+                ? 'bg-signal-mint shadow-[0_0_8px_rgba(110,231,197,0.8)]'
+                : 'bg-signal-amber'
+            }`}
           />
-          <span className="text-[11px]">{truncateAddress(wallet.address)}</span>
+          <span className="font-mono text-[11px]">{truncateAddress(wallet.address)}</span>
           {!compact && (
-            <span className="hidden lg:inline border-l border-border pl-2 text-[11px] text-accent">
+            <span className="hidden border-l border-white/10 pl-2 font-mono text-[11px] text-accent lg:inline">
               {formatUsdc(wallet.usdcBalance)}
             </span>
           )}
-          <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
+          <ChevronDown
+            className={`h-3.5 w-3.5 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          />
         </button>
       ) : (
         <button
           type="button"
           disabled={wallet.connecting}
+          aria-expanded={open}
           onClick={() => {
             setLocalError(null);
             setOpen((prev) => !prev);
           }}
-          className="inline-flex items-center gap-1.5 sm:gap-2 border border-border bg-canvas-elevated px-2.5 sm:px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:border-accent hover:bg-canvas-panel disabled:opacity-60"
+          className={triggerBase}
         >
           <Wallet className="h-3.5 w-3.5 shrink-0 text-accent" />
           <span className="whitespace-nowrap">
-            {wallet.connecting ? 'Connecting...' : compact ? 'Wallet' : 'Connect Wallet'}
+            {wallet.connecting ? (
+              'Connecting…'
+            ) : compact ? (
+              'Wallet'
+            ) : (
+              <>
+                <span className="sm:hidden">Wallet</span>
+                <span className="hidden sm:inline">Connect wallet</span>
+              </>
+            )}
           </span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform ${
+              open ? 'rotate-180' : ''
+            }`}
+          />
         </button>
       )}
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-[min(21rem,calc(100vw-1.5rem))] border border-border-strong bg-canvas-elevated p-4 shadow-2xl animate-reveal-up">
+        <div className="surface absolute right-0 z-50 mt-2 w-[min(22rem,calc(100vw-1.5rem))] animate-reveal-up rounded-2xl p-3 !bg-canvas-elevated/95 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]">
           {wallet.connected && wallet.address ? (
-            <div className="space-y-3.5">
-              <div className="flex items-start justify-between border-b border-border-subtle pb-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-display text-xs font-semibold text-ink-primary">
-                      {wallet.providerName}
-                    </span>
-                    <span
-                      className={`border px-1.5 py-0.5 font-mono text-[10px] ${
-                        isLivePhantom
-                          ? 'border-accent/50 bg-accent-muted text-accent'
-                          : 'border-border text-signal-amber'
-                      }`}
-                    >
-                      {isLivePhantom ? 'DEVNET WALLET' : 'DEMO'}
-                    </span>
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3 px-1 pt-1">
+                <div className="flex items-center gap-3">
+                  <span className="icon-tile h-9 w-9 !rounded-xl">
+                    <Wallet className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-ink-primary">
+                        {wallet.providerName}
+                      </span>
+                      <span className={`chip ${isLivePhantom ? 'chip-success' : 'chip-demo'}`}>
+                        {isLivePhantom ? 'Devnet' : 'Demo'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                      {truncateAddress(wallet.address, 6, 6)}
+                    </p>
                   </div>
-                  <p className="mt-1 font-mono text-[11px] text-ink-secondary">
-                    {truncateAddress(wallet.address, 6, 6)}
-                  </p>
                 </div>
-                <span className="border border-border-subtle bg-canvas px-2 py-1 font-mono text-[10px] text-ink-secondary">
-                  {formatNetworkLabel(wallet.network)}
-                </span>
+                <span className="chip chip-neutral">{formatNetworkLabel(wallet.network)}</span>
               </div>
 
               {isLivePhantom ? (
-                <div className="space-y-2 border border-border-subtle bg-canvas p-3">
+                <div className="surface-inset space-y-2.5 rounded-xl p-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                        Devnet USDC (SPL)
-                      </p>
-                      <p className="mt-0.5 font-mono text-sm font-semibold text-accent">
+                      <p className="label">Devnet USDC</p>
+                      <p className="mt-0.5 font-mono text-lg text-ink-primary">
                         {formatUsdc(wallet.usdcBalance)}
                       </p>
                     </div>
@@ -154,7 +172,7 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
                       disabled={wallet.balanceLoading}
                       onClick={() => void refreshDevnetBalances()}
                       title="Refresh on-chain Solana Devnet SOL & USDC balances"
-                      className="inline-flex items-center gap-1.5 border border-border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary disabled:opacity-50"
+                      className="btn-secondary btn-sm"
                     >
                       <RefreshCw
                         className={`h-3 w-3 ${wallet.balanceLoading ? 'animate-spin' : ''}`}
@@ -162,28 +180,26 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
                       Refresh
                     </button>
                   </div>
-                  <div className="flex items-center justify-between border-t border-border-subtle pt-2 font-mono text-[11px]">
-                    <span className="text-ink-muted">Native SOL (Network):</span>
-                    <span className="text-ink-primary">
+                  <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5 text-xs">
+                    <span className="text-ink-muted">Native SOL</span>
+                    <span className="font-mono text-ink-primary">
                       {typeof wallet.solBalance === 'number'
                         ? `${wallet.solBalance.toFixed(4)} SOL`
                         : '—'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between font-mono text-[10px] text-ink-muted">
-                    <span>Genesis Check:</span>
-                    <span className={wallet.genesisVerified ? 'text-accent' : 'text-signal-amber'}>
-                      {wallet.genesisVerified ? 'DEVNET VERIFIED' : 'UNVERIFIED'}
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-ink-muted">Genesis check</span>
+                    <span className={wallet.genesisVerified ? 'text-signal-mint' : 'text-signal-amber'}>
+                      {wallet.genesisVerified ? 'Devnet verified' : 'Unverified'}
                     </span>
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between border border-border-subtle bg-canvas px-3 py-2.5">
+                <div className="surface-inset flex items-center justify-between rounded-xl p-3">
                   <div>
-                    <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                      Demo Balance
-                    </p>
-                    <p className="mt-0.5 font-mono text-sm font-semibold text-accent">
+                    <p className="label">Demo balance</p>
+                    <p className="mt-0.5 font-mono text-lg text-ink-primary">
                       {formatUsdc(wallet.usdcBalance)}
                     </p>
                   </div>
@@ -191,25 +207,25 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
                     type="button"
                     onClick={resetDemoBalance}
                     title="Reset simulated Devnet USDC balance"
-                    className="inline-flex items-center gap-1.5 border border-border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
+                    className="btn-secondary btn-sm"
                   >
                     <RefreshCw className="h-3 w-3" />
-                    Top Up
+                    Top up
                   </button>
                 </div>
               )}
 
               {wallet.lastError && (
-                <p className="flex items-start gap-2 border border-signal-crimson/40 bg-signal-crimson/10 p-2 font-mono text-[10px] text-signal-crimson">
+                <p className="flex items-start gap-2 rounded-xl border border-signal-crimson/30 bg-signal-crimson/[0.08] p-2.5 text-[11px] text-signal-crimson">
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>{wallet.lastError}</span>
                 </p>
               )}
 
-              <p className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-muted">
+              <p className="flex items-start gap-2 px-1 text-[11px] leading-relaxed text-ink-muted">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 {isLivePhantom
-                  ? 'Phantom Wallet Standard on Solana Devnet. Seed phrases & private keys are never requested or stored.'
+                  ? 'Phantom Wallet Standard on Solana Devnet. Seed phrases and private keys are never requested or stored.'
                   : 'Simulated adapter. Private keys are never stored and no real funds move.'}
               </p>
 
@@ -219,26 +235,20 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
                   setOpen(false);
                   await disconnectWallet();
                 }}
-                className="flex w-full items-center justify-center gap-2 border border-border bg-canvas px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-ink-secondary transition-colors hover:border-signal-crimson hover:text-signal-crimson"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:border-signal-crimson/50 hover:text-signal-crimson"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Disconnect
               </button>
             </div>
           ) : (
-            <div className="space-y-3.5">
-              {/* Real Phantom Devnet Section */}
+            <div className="space-y-3">
+              {/* Real Phantom Devnet */}
               <div>
-                <div className="flex items-center justify-between pb-2">
-                  <p className="font-display text-xs font-semibold uppercase tracking-wider text-ink-primary">
-                    Phantom · Solana Devnet
-                  </p>
-                  <span
-                    className={`font-mono text-[10px] ${
-                      phantomAvailable ? 'text-accent' : 'text-ink-muted'
-                    }`}
-                  >
-                    {phantomAvailable ? 'DETECTED' : 'NOT DETECTED'}
+                <div className="flex items-center justify-between px-1 pb-2">
+                  <p className="text-xs font-medium text-ink-primary">Phantom on Solana Devnet</p>
+                  <span className={`chip ${phantomAvailable ? 'chip-success' : 'chip-neutral'}`}>
+                    {phantomAvailable ? 'Detected' : 'Not detected'}
                   </span>
                 </div>
 
@@ -247,21 +257,21 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
                     type="button"
                     disabled={wallet.connecting}
                     onClick={handleConnectPhantomReal}
-                    className="flex w-full items-center justify-between border border-accent/60 bg-accent-muted px-3 py-2.5 text-left text-xs transition-colors hover:border-accent"
+                    className="surface-glow flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left transition-transform hover:-translate-y-px disabled:opacity-60"
                   >
-                    <span className="font-semibold text-ink-primary">
-                      Connect Phantom (Devnet)
+                    <span className="text-sm font-medium text-ink-primary">
+                      Connect Phantom
                     </span>
-                    <span className="font-mono text-[10px] text-accent">x402 V2 · LIVE</span>
+                    <span className="font-mono text-[10px] text-accent">x402 v2 · live</span>
                   </button>
                 ) : (
-                  <div className="border border-border-subtle bg-canvas p-2.5 text-[11px] text-ink-muted space-y-1.5">
+                  <div className="surface-inset space-y-1.5 rounded-xl p-3 text-xs text-ink-muted">
                     <p>Phantom browser extension not detected.</p>
                     <a
                       href="https://phantom.com/"
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-accent hover:underline"
+                      className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
                     >
                       <span>Install Phantom</span>
                       <ExternalLink className="h-3 w-3" />
@@ -271,27 +281,30 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
               </div>
 
               {(localError || wallet.lastError) && (
-                <p className="flex items-start gap-2 border border-signal-crimson/40 bg-signal-crimson/10 p-2 text-[11px] text-signal-crimson">
+                <p className="flex items-start gap-2 rounded-xl border border-signal-crimson/30 bg-signal-crimson/[0.08] p-2.5 text-[11px] text-signal-crimson">
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>{localError ?? wallet.lastError}</span>
                 </p>
               )}
 
-              {/* Simulated Demo Adapters */}
-              <div className="border-t border-border-subtle pt-3">
-                <p className="pb-2 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                  Or Connect Simulated Demo Wallet
-                </p>
-                <div className="divide-y divide-border-subtle border border-border-subtle bg-canvas">
+              {/* Simulated demo adapters */}
+              <div className="border-t border-white/[0.06] pt-3">
+                <p className="px-1 pb-2 text-xs text-ink-muted">Or try a demo wallet</p>
+                <div className="space-y-1">
                   {DEMO_WALLET_OPTIONS.map((option) => (
                     <button
                       key={option.name}
                       type="button"
                       onClick={() => handleSelectDemoProvider(option.name)}
-                      className="flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-canvas-panel"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition-colors hover:bg-white/[0.05]"
                     >
-                      <span className="font-medium text-ink-primary">{option.name}</span>
-                      <span className="font-mono text-[10px] text-ink-muted">{option.tag}</span>
+                      <span className="flex items-center gap-2.5">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/[0.06] text-[11px] font-semibold text-ink-secondary">
+                          {option.name[0]}
+                        </span>
+                        <span className="font-medium text-ink-primary">{option.name}</span>
+                      </span>
+                      <span className="text-[11px] text-ink-muted">{option.tag}</span>
                     </button>
                   ))}
                 </div>

@@ -49,12 +49,12 @@ export const WaveformBars: React.FC<WaveformBarsProps> = ({
       aria-valuemin={interactive ? 0 : undefined}
       aria-valuemax={interactive ? 100 : undefined}
       aria-valuenow={interactive ? Math.round(progressRatio * 100) : undefined}
-      className={`relative flex w-full items-center gap-[1.5px] sm:gap-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${heightClass}`}
+      className={`relative flex w-full items-center gap-[1.5px] sm:gap-[3px] focus:outline-none rounded-md focus-visible:ring-1 focus-visible:ring-accent ${heightClass}`}
     >
       {/* Subtle studio center axis line */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border-subtle"
+        className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-white/[0.05]"
       />
 
       {peaks.map((peak, idx) => {
@@ -84,14 +84,14 @@ export const WaveformBars: React.FC<WaveformBarsProps> = ({
           >
             <span
               style={{ height: `${Math.round(dynamicScale * 100)}%` }}
-              className={`w-full max-w-[3px] transition-all duration-150 ${
+              className={`w-full max-w-[3px] rounded-full transition-all duration-150 ${
                 isPlayhead && (active || progressRatio > 0)
-                  ? 'bg-ink-primary'
+                  ? 'bg-white shadow-[0_0_10px_rgba(255,255,255,0.8)]'
                   : isPlayed
-                  ? 'bg-accent'
+                  ? 'bg-gradient-to-t from-brand-500 to-accent shadow-[0_0_8px_rgba(139,92,246,0.45)]'
                   : active
-                  ? 'bg-ink-secondary/45 group-hover:bg-ink-secondary/80'
-                  : 'bg-border-strong group-hover:bg-ink-secondary/65'
+                  ? 'bg-white/25 group-hover:bg-white/45'
+                  : 'bg-white/[0.14] group-hover:bg-white/30'
               }`}
             />
           </button>

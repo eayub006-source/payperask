@@ -610,97 +610,94 @@ export const Workspace: React.FC = () => {
           ? 'LIVE Google Gemini AI & ElevenLabs Neural TTS active via Cloudflare Worker secrets. x402 payment rail is set to DEMO mode (0.00 real USDC charged).'
           : 'Simulated x402 V2 settlement, Gemini briefing synthesis, and ElevenLabs voice mastering.';
 
+  const aiModeDescription =
+    settings.aiProviderMode === 'LIVE'
+      ? 'Server-side Google Gemini and ElevenLabs TTS.'
+      : 'Local deterministic answers and waveform.';
+
+  const payModeDescription =
+    settings.paymentRailMode === 'LIVE'
+      ? backendLiveSettlementEnabled
+        ? 'Live Solana Devnet x402 settlement (0.20 USDC).'
+        : backendReachable
+          ? 'Real HTTP 402 quotes · Worker settlement disabled.'
+          : 'Real HTTP 402 quotes · checking Worker settlement…'
+      : 'Simulated x402 ticket · 0.00 real USDC charged.';
+
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-      {/* Studio Header + Usage Insights Strip */}
-      <div className="border-b border-border pb-6">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <div className="relative">
+      {/* Ambient page light */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 -top-[72px] h-[520px] overflow-hidden"
+      >
+        <div className="glow absolute left-1/2 top-[-160px] h-[600px] w-[1100px] -translate-x-1/2 opacity-70" />
+        <div className="starfield absolute inset-0 opacity-40 [mask-image:radial-gradient(60%_70%_at_50%_0%,#000,transparent)]" />
+      </div>
+
+      <div className="relative mx-auto max-w-5xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
+        {/* Header */}
+        <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.16em] text-accent">
-              AUDIO BRIEFING STUDIO // {formatNetworkLabel(settings.network).toUpperCase()}
-            </p>
-            <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-0.025em] text-ink-primary sm:text-4xl">
-              Ask once. Settle {formatUsdc(QUESTION_PRICE_USDC)}.
+            <span className="eyebrow">
+              <span className="dot bg-accent shadow-[0_0_8px_rgba(185,164,255,0.9)]" />
+              Studio · {formatNetworkLabel(settings.network)}
+            </span>
+            <h1 className="mt-4 font-display text-4xl font-light tracking-[-0.04em] text-ink-primary sm:text-5xl">
+              Ask once. <span className="text-gradient-violet">Settle {formatUsdc(QUESTION_PRICE_USDC)}.</span>
             </h1>
           </div>
 
-          <p className="max-w-sm text-xs leading-relaxed text-ink-secondary">
-            {studioSubtitle}{' '}
-            Press <kbd className="border border-border px-1 font-mono text-[10px]">⌘K</kbd> anytime
-            for Quick Ask.
+          <p className="max-w-sm text-sm leading-relaxed text-ink-muted">
+            {studioSubtitle} Press <kbd className="kbd">⌘K</kbd> any time for Quick Ask.
           </p>
         </div>
 
-        {/* Explicit DEMO vs LIVE Gemini + ElevenLabs Engine Selector */}
-        <div className="mt-5 grid gap-3 lg:grid-cols-2">
-          <div className="flex flex-col justify-between gap-3 border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center">
-            <div className="space-y-0.5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                AI &amp; VOICE ENGINE // GEMINI + ELEVENLABS
-              </p>
-              <p className="text-xs text-ink-secondary">
-                {settings.aiProviderMode === 'LIVE'
-                  ? 'Server-side Google Gemini + ElevenLabs TTS active.'
-                  : 'Local deterministic DEMO responses & waveform active.'}
-              </p>
+        {/* Engine & payment rail controls */}
+        <div className="mt-8 grid gap-3 lg:grid-cols-2">
+          <div className="surface flex flex-col justify-between gap-4 rounded-2xl p-4 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-ink-primary">AI &amp; voice engine</p>
+              <p className="mt-0.5 text-xs text-ink-muted">{aiModeDescription}</p>
             </div>
 
-            <div
-              role="group"
-              aria-label="Select AI and voice synthesis engine"
-              className="inline-flex shrink-0 border border-border bg-canvas p-0.5 font-mono text-[11px]"
-            >
+            <div role="group" aria-label="Select AI and voice synthesis engine" className="segmented shrink-0">
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => updateAiProviderMode('DEMO')}
-                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                  settings.aiProviderMode === 'DEMO'
-                    ? 'bg-canvas-elevated font-semibold text-signal-amber border border-border-strong'
-                    : 'text-ink-muted hover:text-ink-primary'
+                aria-pressed={settings.aiProviderMode === 'DEMO'}
+                className={`segmented-item ${
+                  settings.aiProviderMode === 'DEMO' ? 'segmented-item-demo' : ''
                 }`}
               >
-                DEMO AI
+                Demo
               </button>
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => updateAiProviderMode('LIVE')}
-                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                  settings.aiProviderMode === 'LIVE'
-                    ? 'bg-accent font-semibold text-canvas'
-                    : 'text-ink-muted hover:text-ink-primary'
+                aria-pressed={settings.aiProviderMode === 'LIVE'}
+                className={`segmented-item ${
+                  settings.aiProviderMode === 'LIVE' ? 'segmented-item-live' : ''
                 }`}
               >
-                LIVE AI + Voice
+                Live AI + voice
               </button>
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-3 border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center">
-            <div className="space-y-0.5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                x402 V2 PAYMENT RAIL // SOLANA DEVNET
-              </p>
-              <p className="text-xs text-ink-secondary">
-                {settings.paymentRailMode === 'LIVE'
-                  ? backendLiveSettlementEnabled
-                    ? 'LIVE Solana Devnet x402 V2 settlement enabled (0.20 USDC).'
-                    : backendReachable
-                      ? 'HTTP 402 quote review active · Worker settlement disabled (DEMO safe).'
-                      : 'HTTP 402 quote review selected · Verifying Worker settlement state...'
-                  : 'Simulated DEMO x402 ticket active (0.00 real USDC charged).'}
-              </p>
+          <div className="surface flex flex-col justify-between gap-4 rounded-2xl p-4 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-ink-primary">Payment rail</p>
+              <p className="mt-0.5 text-xs text-ink-muted">{payModeDescription}</p>
             </div>
 
-            <div
-              role="group"
-              aria-label="Select x402 payment rail mode"
-              className="inline-flex shrink-0 border border-border bg-canvas p-0.5 font-mono text-[11px]"
-            >
+            <div role="group" aria-label="Select x402 payment rail mode" className="segmented shrink-0">
               <button
                 type="button"
                 disabled={isBusy}
+                aria-pressed={settings.paymentRailMode !== 'LIVE'}
                 onClick={() => {
                   updatePaymentRailMode('DEMO');
                   if (phase === 'review_required' || phase === 'wallet_required') {
@@ -708,17 +705,16 @@ export const Workspace: React.FC = () => {
                     setQuote(null);
                   }
                 }}
-                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                  settings.paymentRailMode !== 'LIVE'
-                    ? 'bg-canvas-elevated font-semibold text-signal-amber border border-border-strong'
-                    : 'text-ink-muted hover:text-ink-primary'
+                className={`segmented-item ${
+                  settings.paymentRailMode !== 'LIVE' ? 'segmented-item-demo' : ''
                 }`}
               >
-                DEMO Pay
+                Demo pay
               </button>
               <button
                 type="button"
                 disabled={isBusy}
+                aria-pressed={settings.paymentRailMode === 'LIVE'}
                 onClick={() => {
                   updatePaymentRailMode('LIVE');
                   if (phase === 'review_required' || phase === 'wallet_required') {
@@ -726,181 +722,171 @@ export const Workspace: React.FC = () => {
                     setQuote(null);
                   }
                 }}
-                className={`px-3 py-1.5 uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                  settings.paymentRailMode === 'LIVE'
-                    ? 'bg-accent font-semibold text-canvas'
-                    : 'text-ink-muted hover:text-ink-primary'
+                className={`segmented-item ${
+                  settings.paymentRailMode === 'LIVE' ? 'segmented-item-live' : ''
                 }`}
               >
-                Devnet x402 V2
+                Devnet x402
               </button>
             </div>
           </div>
         </div>
 
-        {/* Usage Telemetry Bar */}
-        <div className="mt-6 grid grid-cols-2 divide-x divide-border-subtle border border-border-subtle bg-canvas-elevated sm:grid-cols-4">
-          <div className="px-4 py-3">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              On-Chain Settled
+        {/* Usage stats */}
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="surface rounded-2xl p-4">
+            <p className="label">On-chain settled</p>
+            <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
+              {usageInsights.liveSettledCount}
             </p>
-            <p className="mt-0.5 font-mono text-sm font-semibold text-accent">
-              {usageInsights.liveSettledCount}{' '}
-              <span className="text-[10px] font-normal text-ink-muted">
-                ({formatUsdc(usageInsights.liveSpend)})
-              </span>
+            <p className="mt-0.5 font-mono text-[11px] text-accent">
+              {formatUsdc(usageInsights.liveSpend)}
             </p>
           </div>
-          <div className="px-4 py-3">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Simulated (Demo)
+          <div className="surface rounded-2xl p-4">
+            <p className="label">Simulated</p>
+            <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
+              {usageInsights.demoSettledCount}
             </p>
-            <p className="mt-0.5 font-mono text-sm font-semibold text-signal-amber">
-              {usageInsights.demoSettledCount}{' '}
-              <span className="text-[10px] font-normal text-ink-muted">
-                ({formatUsdc(usageInsights.demoSpend)})
-              </span>
+            <p className="mt-0.5 font-mono text-[11px] text-signal-amber">
+              {formatUsdc(usageInsights.demoSpend)}
             </p>
           </div>
-          <div className="border-t border-border-subtle px-4 py-3 sm:border-t-0">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Avg Audio Length
-            </p>
-            <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
+          <div className="surface rounded-2xl p-4">
+            <p className="label">Avg. audio length</p>
+            <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
               {usageInsights.avgDuration > 0 ? formatDuration(usageInsights.avgDuration) : '—'}
             </p>
+            <p className="mt-0.5 text-[11px] text-ink-muted">per briefing</p>
           </div>
-          <div className="border-t border-border-subtle px-4 py-3 sm:border-t-0 flex items-center justify-between">
-            <div>
-              <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Audit Log
-              </p>
-              <Link
-                to="/history"
-                className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs text-ink-primary hover:text-accent"
-              >
-                <span>{transactions.length} entries</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
+          <Link
+            to="/history"
+            className="surface group flex flex-col justify-between rounded-2xl p-4 transition-colors hover:border-white/15"
+          >
+            <div className="flex items-center justify-between">
+              <p className="label">Ledger</p>
+              <ArrowUpRight className="h-4 w-4 text-ink-muted transition-all group-hover:-translate-y-px group-hover:translate-x-px group-hover:text-accent" />
             </div>
-          </div>
+            <p className="mt-2 font-display text-2xl font-light tabular-nums text-ink-primary">
+              {transactions.length}
+            </p>
+            <p className="mt-0.5 text-[11px] text-ink-muted">entries</p>
+          </Link>
         </div>
-      </div>
 
-      {/* Main Studio Workflow */}
-      <div className="mt-8 space-y-8">
-        <PaymentStatusCard
-          phase={phase}
-          paymentRailMode={settings.paymentRailMode ?? 'DEMO'}
-          backendLiveSettlementEnabled={
-            backendReachable ? backendLiveSettlementEnabled : undefined
-          }
-          aiMode={settings.aiProviderMode}
-          voiceMode={voiceResult?.mode ?? settings.aiProviderMode}
-          question={question.trim()}
-          quote={quote}
-          authorization={authorization}
-          wallet={wallet}
-          errorMessage={errorMessage}
-          simulateFailure={simulateFailure}
-          onToggleSimulateFailure={setSimulateFailure}
-          onConnectWallet={handleConnectFromReview}
-          onAuthorizePayment={handleAuthorizeAndExecute}
-          onSwitchToDemoPayment={() => {
-            updatePaymentRailMode('DEMO');
-            setPhase('idle');
-            setQuote(null);
-            setX402Envelope(null);
-          }}
-          onCancelReview={() => {
-            abortControllerRef.current?.abort();
-            setPhase('idle');
-            setQuote(null);
-            setX402Envelope(null);
-            setErrorMessage(null);
-          }}
-        />
-
-        {answer && voiceResult && (
-          <AnswerPanel
-            answer={answer}
-            voiceResult={voiceResult}
-            audioNotice={audioNotice}
-            autoPlay={settings.playback.autoPlayResponses}
-            regeneratingVoice={regeneratingVoice}
-            onRegenerateVoice={handleRegenerateVoice}
-            onNewQuestion={handleResetQuestion}
-          />
-        )}
-
-        <QuestionComposer
-          question={question}
-          onChangeQuestion={(val) => {
-            setQuestion(val);
-            if (validationError) setValidationError(null);
-            if (phase === 'review_required' || phase === 'wallet_required') {
+        {/* Main workflow */}
+        <div className="mt-10 space-y-8">
+          <PaymentStatusCard
+            phase={phase}
+            paymentRailMode={settings.paymentRailMode ?? 'DEMO'}
+            backendLiveSettlementEnabled={
+              backendReachable ? backendLiveSettlementEnabled : undefined
+            }
+            aiMode={settings.aiProviderMode}
+            voiceMode={voiceResult?.mode ?? settings.aiProviderMode}
+            question={question.trim()}
+            quote={quote}
+            authorization={authorization}
+            wallet={wallet}
+            errorMessage={errorMessage}
+            simulateFailure={simulateFailure}
+            onToggleSimulateFailure={setSimulateFailure}
+            onConnectWallet={handleConnectFromReview}
+            onAuthorizePayment={handleAuthorizeAndExecute}
+            onSwitchToDemoPayment={() => {
+              updatePaymentRailMode('DEMO');
               setPhase('idle');
               setQuote(null);
-            }
-          }}
-          selectedVoiceId={selectedVoiceId}
-          voices={voices}
-          onChangeVoice={setSelectedVoiceId}
-          onSubmitQuestion={handleReviewQuestion}
-          disabled={isBusy}
-          submitting={requestingQuote}
-          validationError={validationError}
-        />
+              setX402Envelope(null);
+            }}
+            onCancelReview={() => {
+              abortControllerRef.current?.abort();
+              setPhase('idle');
+              setQuote(null);
+              setX402Envelope(null);
+              setErrorMessage(null);
+            }}
+          />
 
-        {/* Recent Briefings Ledger Strip */}
-        {phase === 'idle' && !answer && recentCompleted.length > 0 && (
-          <section aria-label="Recent Briefings" className="pt-2">
-            <div className="flex items-center justify-between border-b border-border-subtle pb-2.5">
-              <h2 className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                RECENT SETTLED BRIEFINGS // RELOAD INTO COMPOSER
-              </h2>
-              <Link
-                to="/history"
-                className="inline-flex items-center gap-1 font-mono text-xs text-ink-secondary hover:text-accent"
-              >
-                Full Ledger
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
+          {answer && voiceResult && (
+            <AnswerPanel
+              answer={answer}
+              voiceResult={voiceResult}
+              audioNotice={audioNotice}
+              autoPlay={settings.playback.autoPlayResponses}
+              regeneratingVoice={regeneratingVoice}
+              onRegenerateVoice={handleRegenerateVoice}
+              onNewQuestion={handleResetQuestion}
+            />
+          )}
 
-            <div className="divide-y divide-border-subtle border-b border-border-subtle">
-              {recentCompleted.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setQuestion(item.question);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="group flex w-full flex-col justify-between gap-2 py-3.5 text-left transition-colors hover:bg-canvas-elevated/70 sm:flex-row sm:items-center sm:px-2"
-                >
-                  <p className="min-w-0 flex-1 truncate text-sm text-ink-primary group-hover:text-accent transition-colors">
-                    {item.question}
-                  </p>
-                  <div className="flex shrink-0 items-center gap-4 font-mono text-[11px] text-ink-muted">
-                    <span
-                      className={
-                        item.status === 'LIVE_COMPLETED'
-                          ? 'text-accent font-semibold'
-                          : 'text-signal-amber'
-                      }
-                    >
-                      {item.status === 'LIVE_COMPLETED' ? 'ON-CHAIN' : 'DEMO'}
-                    </span>
-                    <span>{item.voiceName}</span>
-                    <span>{formatDuration(item.durationSeconds)}</span>
-                    <span className="text-ink-secondary">{formatUsdc(item.amountUsdc)}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+          <QuestionComposer
+            question={question}
+            onChangeQuestion={(val) => {
+              setQuestion(val);
+              if (validationError) setValidationError(null);
+              if (phase === 'review_required' || phase === 'wallet_required') {
+                setPhase('idle');
+                setQuote(null);
+              }
+            }}
+            selectedVoiceId={selectedVoiceId}
+            voices={voices}
+            onChangeVoice={setSelectedVoiceId}
+            onSubmitQuestion={handleReviewQuestion}
+            disabled={isBusy}
+            submitting={requestingQuote}
+            validationError={validationError}
+          />
+
+          {/* Recent briefings */}
+          {phase === 'idle' && !answer && recentCompleted.length > 0 && (
+            <section aria-label="Recent briefings" className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-medium text-ink-primary">Recent briefings</h2>
+                  <p className="mt-0.5 text-xs text-ink-muted">Click one to load it into the composer.</p>
+                </div>
+                <Link to="/history" className="btn-ghost">
+                  Full ledger
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              <div className="surface divide-y divide-white/[0.05] overflow-hidden rounded-2xl">
+                {recentCompleted.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setQuestion(item.question);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="group flex w-full flex-col justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:px-5"
+                  >
+                    <p className="min-w-0 flex-1 truncate text-sm text-ink-primary transition-colors group-hover:text-accent">
+                      {item.question}
+                    </p>
+                    <div className="flex shrink-0 items-center gap-3 text-[11px] text-ink-muted">
+                      <span
+                        className={`chip ${
+                          item.status === 'LIVE_COMPLETED' ? 'chip-success' : 'chip-demo'
+                        }`}
+                      >
+                        {item.status === 'LIVE_COMPLETED' ? 'On-chain' : 'Demo'}
+                      </span>
+                      <span>{item.voiceName}</span>
+                      <span className="font-mono">{formatDuration(item.durationSeconds)}</span>
+                      <span className="font-mono text-ink-secondary">
+                        {formatUsdc(item.amountUsdc)}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );
