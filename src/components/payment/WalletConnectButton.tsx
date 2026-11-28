@@ -26,6 +26,7 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
   const {
     wallet,
     phantomAvailable,
+    backendCapabilities,
     connectWallet,
     connectRealPhantomWallet,
     refreshDevnetBalances,
@@ -36,6 +37,9 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
   const [open, setOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const workerLiveSettlementEnabled =
+    backendCapabilities?.config?.features.livePaymentsEnabled === true ||
+    backendCapabilities?.health?.subsystemModes?.payments === 'LIVE';
 
   useEffect(() => {
     const handleOutside = (event: MouseEvent) => {
@@ -262,7 +266,11 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
                     <span className="text-sm font-medium text-ink-primary">
                       Connect Phantom
                     </span>
-                    <span className="font-mono text-[10px] text-accent">x402 v2 · live</span>
+                    <span className="font-mono text-[10px] text-accent">
+                      {workerLiveSettlementEnabled
+                        ? 'Devnet · x402 live'
+                        : 'Devnet · RPC & quote'}
+                    </span>
                   </button>
                 ) : (
                   <div className="surface-inset space-y-1.5 rounded-xl p-3 text-xs text-ink-muted">
