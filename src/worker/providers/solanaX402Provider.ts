@@ -401,6 +401,8 @@ export class DemoServerX402PaymentProvider implements PaymentProcessingService {
       quoteId: `demo_q402_${createRequestId().slice(0, 12)}`,
       questionSha256,
       expiresAt,
+      quoteSource: 'DEMO_SIMULATION',
+      settlementMode: 'DEMO',
       mode: 'DEMO',
     };
 
@@ -649,6 +651,9 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
     ).toISOString();
     const quoteId = `q402_${createRequestId().slice(0, 16)}`;
 
+    const settlementMode = this.liveSettlementEnabled ? 'LIVE' : 'DISABLED';
+    const effectiveMode = this.liveSettlementEnabled ? 'LIVE' : 'DEMO';
+
     const requirements: X402PaymentRequirements = {
       x402Version: 2,
       scheme: 'exact',
@@ -670,7 +675,9 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
       quoteId,
       questionSha256,
       expiresAt,
-      mode: 'LIVE',
+      quoteSource: 'LIVE_FACILITATOR',
+      settlementMode,
+      mode: effectiveMode,
     };
 
     const paymentRequiredObj = await server.createPaymentRequiredResponse(

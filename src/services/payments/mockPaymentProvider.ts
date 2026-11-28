@@ -75,6 +75,9 @@ export class MockX402PaymentProvider implements PaymentProcessingService {
       protocol: 'x402-v2',
       network: input.network,
       recipientAddress: DEMO_TREASURY_VAULT,
+      quoteSource: 'DEMO_SIMULATION',
+      runtimeMode: 'DEMO',
+      settlementMode: 'DEMO',
       expiresAt,
       mode: 'DEMO',
     };

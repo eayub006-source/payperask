@@ -11,6 +11,7 @@ import {
   services,
 } from '../services';
 import {
+  isFacilitatorBackedX402Quote,
   PostSettlementExecutionError,
   requestX402DevnetQuote,
   signX402DevnetPaymentHeader,
@@ -229,9 +230,17 @@ export const Workspace: React.FC = () => {
   const handleAuthorizeAndExecute = async (overrideSimulateFailure?: boolean) => {
     if (!quote) return;
 
-    const isLivePayment = quote.mode === 'LIVE';
+    const isLivePayment = isFacilitatorBackedX402Quote(quote, settings.paymentRailMode);
 
     if (isLivePayment) {
+      if (quote.liveSettlementEnabled === false || quote.settlementMode === 'DISABLED') {
+        setPhase('review_required');
+        setErrorMessage(
+          'Live Devnet settlement is currently disabled on this Worker (X402_LIVE_SETTLEMENT_ENABLED=false). No wallet signature or transaction was requested.'
+        );
+        return;
+      }
+
       let activeWallet = wallet;
       if (!activeWallet.connected || !activeWallet.address || activeWallet.mode !== 'LIVE') {
         activeWallet = await connectRealPhantomWallet();
