@@ -17,6 +17,7 @@ import {
   RuntimeMode,
   WalletState,
 } from '../../types';
+import { isFacilitatorBackedX402Quote } from '../../services/payments/x402ClientService';
 import { formatNetworkLabel, formatUsdc, truncateAddress } from '../../utils/format';
 
 interface PaymentStatusCardProps {
@@ -79,7 +80,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
     return null;
   }
 
-  const isLivePayment = (quote?.mode ?? paymentRailMode) === 'LIVE';
+  const isLivePayment = isFacilitatorBackedX402Quote(quote, paymentRailMode);
   const isProcessing =
     phase === 'awaiting_signature' ||
     phase === 'settling_x402' ||
@@ -95,6 +96,7 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
   const liveSettlementBlocked =
     isLivePayment &&
     (quote?.liveSettlementEnabled === false ||
+      quote?.settlementMode === 'DISABLED' ||
       (quote?.liveSettlementEnabled === undefined &&
         backendLiveSettlementEnabled === false));
 
@@ -305,9 +307,10 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
                   <p className="leading-relaxed text-ink-secondary">
                     This HTTP 402 quote was verified live against the Solana Devnet x402 V2
                     facilitator (<code className="font-mono">PAYMENT-REQUIRED</code> header
-                    decoded). To settle real Devnet USDC on this Worker, provision{' '}
-                    <code className="font-mono">X402_RECIPIENT_WALLET</code> (with an initialized
-                    Devnet USDC ATA) and set{' '}
+                    decoded).
+                    {quote?.recipientConfigured
+                      ? ' Your merchant wallet & Devnet USDC ATA are configured; live settlement remains disabled until '
+                      : ' To execute live Devnet USDC settlement on this Worker deployment, provision X402_RECIPIENT_WALLET and set '}
                     <code className="font-mono">X402_LIVE_SETTLEMENT_ENABLED=true</code>.
                   </p>
                 </div>

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import {
   findAssociatedTokenPda,
@@ -38,7 +39,9 @@ import {
   SOLANA_DEVNET_GENESIS_HASH as FRONTEND_SOLANA_DEVNET_GENESIS_HASH,
 } from '../src/services/payments/solanaDevnetRpc';
 import {
+  isFacilitatorBackedX402Quote,
   PostSettlementExecutionError,
+  requestX402DevnetQuote,
   submitSignedX402Ask,
 } from '../src/services/payments/x402ClientService';
 import type { PaymentQuote } from '../src/types';
@@ -1306,10 +1309,248 @@ async function runPhase3BTests(): Promise<void> {
     assert.equal(cfgJson.payment.usdcMintAddress, SDK_USDC_DEVNET_ADDRESS);
     assert.equal(cfgJson.features.livePaymentsEnabled, false);
     assert.equal(cfgJson.features.mainnetEnabled, false);
+
+    // 4. Regression check on committed `wrangler.jsonc` non-secret `vars` defaults:
+    //    ensures Cloudflare CI deployments (`wrangler deploy` without `--keep-vars`) always
+    //    bind `X402_RECIPIENT_WALLET` while keeping `PAYPERASK_MODE=DEMO` and `X402_LIVE_SETTLEMENT_ENABLED=false`.
+    const wranglerRaw = readFileSync('./wrangler.jsonc', 'utf8');
+    const wranglerParsed = JSON.parse(wranglerRaw) as {
+      name: string;
+      main: string;
+      assets?: { binding?: string; run_worker_first?: string[] };
+      vars?: Record<string, string>;
+      previews?: Record<string, unknown>;
+    };
+    assert.equal(wranglerParsed.name, 'payperask');
+    assert.equal(wranglerParsed.main, 'src/worker/index.ts');
+    assert.equal(wranglerParsed.assets?.binding, 'ASSETS');
+    assert.deepEqual(wranglerParsed.assets?.run_worker_first, ['/api/*']);
+    assert.ok(wranglerParsed.previews !== undefined);
+    assert.deepEqual(wranglerParsed.vars, {
+      PAYPERASK_MODE: 'DEMO',
+      SOLANA_NETWORK: 'solana-devnet',
+      X402_RECIPIENT_WALLET: 'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH',
+      X402_LIVE_SETTLEMENT_ENABLED: 'false',
+    });
+
+    const wranglerEnv: WorkerEnv = {
+      APP_ENV: 'production',
+      ...wranglerParsed.vars,
+    };
+    const wranglerCfgRes = handleConfigGet(
+      wranglerEnv,
+      createMockContext('https://payperask.eayub006.workers.dev/api/config', 'req_wrangler_cfg'),
+      {}
+    );
+    assert.equal(wranglerCfgRes.status, 200);
+    const wranglerCfgJson = (await wranglerCfgRes.json()) as {
+      mode: string;
+      liveModeAvailable: boolean;
+      payment: {
+        network: string;
+        caip2NetworkId: string;
+        recipientConfigured: boolean;
+        usdcMintAddress: string;
+      };
+      features: {
+        livePaymentsEnabled: boolean;
+        mainnetEnabled: boolean;
+      };
+    };
+    assert.equal(wranglerCfgJson.mode, 'DEMO');
+    assert.equal(wranglerCfgJson.liveModeAvailable, false);
+    assert.equal(wranglerCfgJson.payment.network, 'solana-devnet');
+    assert.equal(wranglerCfgJson.payment.caip2NetworkId, SDK_SOLANA_DEVNET_CAIP2);
+    assert.equal(wranglerCfgJson.payment.recipientConfigured, true);
+    assert.equal(wranglerCfgJson.features.livePaymentsEnabled, false);
+    assert.equal(wranglerCfgJson.features.mainnetEnabled, false);
+
+    // Verify `/api/x402/quote` with `wrangler.jsonc` vars uses the configured merchant wallet & derived ATA
+    const { facilitator: wranglerFac } = createMockFacilitator();
+    const expectedProdMerchantAta = await deriveMerchantUsdcAta(
+      'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH',
+      SOLANA_DEVNET_USDC_MINT
+    );
+    const wranglerQuoteRes = await handleX402QuotePost(
+      new Request('https://payperask.eayub006.workers.dev/api/x402/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: 'Verify wrangler.jsonc merchant recipient wallet and ATA.',
+        }),
+      }),
+      wranglerEnv,
+      createMockContext('https://payperask.eayub006.workers.dev/api/x402/quote', 'req_wrangler_q'),
+      {},
+      { facilitatorClientOverride: wranglerFac }
+    );
+    assert.equal(wranglerQuoteRes.status, 402);
+    const wranglerQuoteJson = (await wranglerQuoteRes.json()) as {
+      error: {
+        details: {
+          quoteSource: string;
+          runtimeMode: string;
+          settlementMode: string;
+          recipientConfigured: boolean;
+          liveSettlementEnabled: boolean;
+          paymentRequirements: {
+            payTo: string;
+            merchantAssociatedTokenAccount: string;
+            asset: string;
+            amount: string;
+            network: string;
+            quoteSource: string;
+            settlementMode: string;
+            mode: string;
+          };
+        };
+      };
+    };
+    assert.equal(wranglerQuoteJson.error.details.quoteSource, 'LIVE_FACILITATOR');
+    assert.equal(wranglerQuoteJson.error.details.runtimeMode, 'DEMO');
+    assert.equal(wranglerQuoteJson.error.details.settlementMode, 'DISABLED');
+    assert.equal(wranglerQuoteJson.error.details.recipientConfigured, true);
+    assert.equal(wranglerQuoteJson.error.details.liveSettlementEnabled, false);
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.quoteSource,
+      'LIVE_FACILITATOR'
+    );
+    assert.equal(wranglerQuoteJson.error.details.paymentRequirements.settlementMode, 'DISABLED');
+    assert.equal(wranglerQuoteJson.error.details.paymentRequirements.mode, 'DEMO');
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.payTo,
+      'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH'
+    );
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.merchantAssociatedTokenAccount,
+      expectedProdMerchantAta
+    );
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.asset,
+      SOLANA_DEVNET_USDC_MINT
+    );
+    assert.equal(wranglerQuoteJson.error.details.paymentRequirements.amount, '200000');
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.network,
+      SDK_SOLANA_DEVNET_CAIP2
+    );
+  }
+
+  // =========================================================================
+  // SCENARIO 13: Unambiguous Quote Telemetry (Disabled vs Enabled Settlement) & Client Classification
+  // =========================================================================
+  {
+    const { facilitator: telemetryFac } = createMockFacilitator();
+    const originalFetch = globalThis.fetch;
+
+    // 13A. Settlement DISABLED (`PAYPERASK_MODE=DEMO`, `X402_LIVE_SETTLEMENT_ENABLED=false`)
+    const disabledSettlementEnv: WorkerEnv = {
+      APP_ENV: 'production',
+      PAYPERASK_MODE: 'DEMO',
+      SOLANA_NETWORK: 'solana-devnet',
+      X402_RECIPIENT_WALLET: 'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH',
+      X402_LIVE_SETTLEMENT_ENABLED: 'false',
+    };
+
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const urlStr = typeof input === 'string' ? input : input.toString();
+        const fullUrl = urlStr.startsWith('http')
+          ? urlStr
+          : `https://payperask.eayub006.workers.dev${urlStr}`;
+        return handleX402QuotePost(
+          new Request(fullUrl, init),
+          disabledSettlementEnv,
+          createMockContext(fullUrl, 'req_telemetry_disabled'),
+          {},
+          { facilitatorClientOverride: telemetryFac }
+        );
+      }) as typeof fetch;
+
+      const disabledEnvelope = await requestX402DevnetQuote({
+        question: 'Explain how Solana Devnet x402 V2 payments work.',
+      });
+
+      assert.equal(disabledEnvelope.quoteSource, 'LIVE_FACILITATOR');
+      assert.equal(disabledEnvelope.runtimeMode, 'DEMO');
+      assert.equal(disabledEnvelope.settlementMode, 'DISABLED');
+      assert.equal(disabledEnvelope.liveSettlementEnabled, false);
+      assert.equal(disabledEnvelope.recipientConfigured, true);
+      assert.equal(disabledEnvelope.quote.mode, 'DEMO');
+      assert.equal(disabledEnvelope.quote.quoteSource, 'LIVE_FACILITATOR');
+      assert.equal(disabledEnvelope.quote.runtimeMode, 'DEMO');
+      assert.equal(disabledEnvelope.quote.settlementMode, 'DISABLED');
+      // Frontend identifies facilitator-backed Devnet quote via `quoteSource` / protocol metadata, NOT `mode === 'LIVE'`
+      assert.equal(isFacilitatorBackedX402Quote(disabledEnvelope.quote, 'DEMO'), true);
+
+      // 13B. Settlement ENABLED (`PAYPERASK_MODE=LIVE`, `X402_LIVE_SETTLEMENT_ENABLED=true`)
+      const enabledSettlementEnv: WorkerEnv = {
+        APP_ENV: 'production',
+        PAYPERASK_MODE: 'LIVE',
+        SOLANA_NETWORK: 'solana-devnet',
+        X402_RECIPIENT_WALLET: 'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH',
+        X402_LIVE_SETTLEMENT_ENABLED: 'true',
+      };
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const urlStr = typeof input === 'string' ? input : input.toString();
+        const fullUrl = urlStr.startsWith('http')
+          ? urlStr
+          : `https://payperask.eayub006.workers.dev${urlStr}`;
+        return handleX402QuotePost(
+          new Request(fullUrl, init),
+          enabledSettlementEnv,
+          createMockContext(fullUrl, 'req_telemetry_enabled'),
+          {},
+          { facilitatorClientOverride: telemetryFac }
+        );
+      }) as typeof fetch;
+
+      const enabledEnvelope = await requestX402DevnetQuote({
+        question: 'Explain how Solana Devnet x402 V2 payments work.',
+      });
+
+      assert.equal(enabledEnvelope.quoteSource, 'LIVE_FACILITATOR');
+      assert.equal(enabledEnvelope.runtimeMode, 'LIVE');
+      assert.equal(enabledEnvelope.settlementMode, 'LIVE');
+      assert.equal(enabledEnvelope.liveSettlementEnabled, true);
+      assert.equal(enabledEnvelope.recipientConfigured, true);
+      assert.equal(enabledEnvelope.quote.mode, 'LIVE');
+      assert.equal(enabledEnvelope.quote.quoteSource, 'LIVE_FACILITATOR');
+      assert.equal(enabledEnvelope.quote.runtimeMode, 'LIVE');
+      assert.equal(enabledEnvelope.quote.settlementMode, 'LIVE');
+      assert.equal(isFacilitatorBackedX402Quote(enabledEnvelope.quote, 'DEMO'), true);
+
+      // 13C. Simulated local demo quote (`quoteSource === 'DEMO_SIMULATION'`) is NOT misidentified as facilitator quote
+      const simulatedDemoQuote: PaymentQuote = {
+        questionId: 'demo_q402_1',
+        amountUsdc: 0.2,
+        currency: 'USDC',
+        protocol: 'x402-v2',
+        network: 'solana-devnet',
+        recipientAddress: 'Pay402VaultDemo11111111111111111111111111111',
+        quoteSource: 'DEMO_SIMULATION',
+        runtimeMode: 'DEMO',
+        settlementMode: 'DEMO',
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+        mode: 'DEMO',
+      };
+      assert.equal(isFacilitatorBackedX402Quote(simulatedDemoQuote, 'LIVE'), false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    // 13D. Verify Workspace.tsx has the explicit early guard preventing `signX402DevnetPaymentHeader`
+    //      when `quote.liveSettlementEnabled === false` or `quote.settlementMode === 'DISABLED'`.
+    const workspaceSource = readFileSync('./src/pages/Workspace.tsx', 'utf8');
+    const guardIdx = workspaceSource.indexOf('quote.liveSettlementEnabled === false');
+    const signCallIdx = workspaceSource.indexOf('signX402DevnetPaymentHeader({');
+    assert.ok(guardIdx > 0, 'Workspace.tsx must explicitly guard quote.liveSettlementEnabled === false');
+    assert.ok(signCallIdx > guardIdx, 'Early settlement-disabled guard must precede signX402DevnetPaymentHeader()');
   }
 
   console.log(
-    '[PASS] All 12 Phase 3B End-to-End x402 Payment, Independent Ed25519/SPL Verification, Replay/Concurrency, Paid AI+TTS, Post-Settlement Recovery, and CAIP-2 SDK Parity tests passed.'
+    '[PASS] All 13 Phase 3B End-to-End x402 Payment, Independent Ed25519/SPL Verification, Replay/Concurrency, Paid AI+TTS, Post-Settlement Recovery, CAIP-2 SDK Parity, and Quote Telemetry tests passed.'
   );
 }
 
