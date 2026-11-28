@@ -10,6 +10,10 @@ import type {
 } from '../../types';
 import { appConfig } from '../../utils/env';
 import {
+  hydrateServerVoicePayload,
+  type ServerVoiceWirePayload,
+} from '../voice/audioBlobCache';
+import {
   DEFAULT_SOLANA_DEVNET_RPC,
   SOLANA_DEVNET_CAIP2,
   SOLANA_DEVNET_USDC_MINT,
@@ -22,6 +26,7 @@ export interface X402QuoteEnvelope {
   feePayer: string;
   asset: string;
   atomicAmount: string;
+  merchantAssociatedTokenAccount?: string;
   recipientConfigured: boolean;
   liveSettlementEnabled: boolean;
 }
@@ -35,6 +40,22 @@ export interface X402FacilitatorSupportedSummary {
   feePayer: string | null;
   acceptedAsset: string;
   acceptedAssetDecimals: number;
+}
+
+export class PostSettlementExecutionError extends Error {
+  public readonly authorization: PaymentAuthorizationResult;
+  public readonly requestId?: string;
+
+  constructor(
+    message: string,
+    authorization: PaymentAuthorizationResult,
+    requestId?: string
+  ) {
+    super(message);
+    this.name = 'PostSettlementExecutionError';
+    this.authorization = authorization;
+    this.requestId = requestId;
+  }
 }
 
 /**
@@ -92,6 +113,7 @@ export async function requestX402DevnetQuote(params: {
           quoteId?: string;
           amountUsdc?: number;
           payTo?: string;
+          merchantAssociatedTokenAccount?: string;
           expiresAt?: string;
         };
         recipientConfigured?: boolean;
@@ -151,6 +173,7 @@ export async function requestX402DevnetQuote(params: {
   const expiresAt =
     details?.paymentRequirements?.expiresAt ??
     new Date(Date.now() + primaryAccept.maxTimeoutSeconds * 1000).toISOString();
+  const merchantAta = details?.paymentRequirements?.merchantAssociatedTokenAccount;
 
   const paymentRequiredHeader = response.headers.get('PAYMENT-REQUIRED') ?? '';
 
@@ -158,10 +181,17 @@ export async function requestX402DevnetQuote(params: {
     quote: {
       questionId: quoteId,
       amountUsdc,
+      atomicAmount,
       currency: 'USDC',
       protocol: 'x402-v2',
       network: 'solana-devnet',
+      caip2NetworkId: SOLANA_DEVNET_CAIP2,
+      assetMint: primaryAccept.asset,
+      feePayer,
       recipientAddress: primaryAccept.payTo,
+      merchantAssociatedTokenAccount: merchantAta,
+      recipientConfigured: Boolean(details?.recipientConfigured),
+      liveSettlementEnabled: Boolean(details?.liveSettlementEnabled),
       expiresAt,
       mode: 'LIVE',
     },
@@ -170,6 +200,7 @@ export async function requestX402DevnetQuote(params: {
     feePayer,
     asset: primaryAccept.asset,
     atomicAmount,
+    merchantAssociatedTokenAccount: merchantAta,
     recipientConfigured: Boolean(details?.recipientConfigured),
     liveSettlementEnabled: Boolean(details?.liveSettlementEnabled),
   };
@@ -202,20 +233,36 @@ export async function signX402DevnetPaymentHeader(params: {
   return { headers };
 }
 
+interface ServerSettlementEnvelope {
+  settled: boolean;
+  transactionSignature: string | null;
+  settledAt: string;
+  assetMint?: string;
+  payerAddress?: string;
+  merchantAddress?: string;
+  merchantAssociatedTokenAccount?: string;
+  liveVoiceReceiptToken?: string;
+}
+
 /**
  * Submits a signed x402 V2 `PAYMENT-SIGNATURE` request to `POST /api/ask` and validates
  * the official `PAYMENT-RESPONSE` settlement receipt via `x402HTTPClient.getPaymentSettleResponse`.
- * Never claims payment succeeded unless `settleResponse.success === true` and a real transaction
- * signature is confirmed.
+ *
+ * Never claims payment succeeded unless `settleReceipt.success === true` and a real transaction
+ * signature is confirmed by the backend. If Gemini fails AFTER on-chain settlement confirmed,
+ * throws `PostSettlementExecutionError` carrying the confirmed `authorization` so the ledger
+ * preserves the verifiable Solana transaction signature.
  */
 export async function submitSignedX402Ask(params: {
   question: string;
   voiceId: string;
   quote: PaymentQuote;
+  payerWalletAddress: string;
   paymentHeaders: Record<string, string>;
   skipTtsSynthesis?: boolean;
   signal?: AbortSignal;
 }): Promise<{
+  requestId: string;
   authorization: PaymentAuthorizationResult;
   answer: AIAnswerResult;
   voice: SynthesizedVoiceResult;
@@ -236,21 +283,58 @@ export async function submitSignedX402Ask(params: {
     signal: params.signal,
   });
 
+  const responseRequestId = response.headers.get('X-Request-Id') ?? undefined;
   const json = (await response.json().catch(() => ({}))) as {
-    settlement?: {
-      settled: boolean;
-      transactionSignature: string | null;
-      settledAt: string;
-    };
-    answer?: AIAnswerResult;
-    voice?: SynthesizedVoiceResult;
+    requestId?: string;
+    settlement?: ServerSettlementEnvelope;
+    answer?: AIAnswerResult & { simulatedNotice?: string };
+    voice?: ServerVoiceWirePayload;
     voiceWarning?: { code: string; message: string };
-    error?: { code?: string; message?: string };
+    error?: {
+      code?: string;
+      message?: string;
+      requestId?: string;
+      details?: {
+        settlement?: ServerSettlementEnvelope;
+      };
+    };
   };
 
+  const effectiveRequestId =
+    json.requestId ?? json.error?.requestId ?? responseRequestId ?? `req_${Date.now()}`;
+
   if (!response.ok) {
+    // Check if on-chain settlement actually succeeded before an upstream AI error occurred
+    const errSettlement = json.error?.details?.settlement;
+    if (errSettlement?.settled && errSettlement.transactionSignature) {
+      const confirmedAuth: PaymentAuthorizationResult = {
+        transactionId: errSettlement.transactionSignature,
+        quoteId: params.quote.questionId,
+        requestId: effectiveRequestId,
+        amountUsdc: params.quote.amountUsdc,
+        currency: 'USDC',
+        tokenMint: errSettlement.assetMint ?? params.quote.assetMint ?? SOLANA_DEVNET_USDC_MINT,
+        payerWallet: errSettlement.payerAddress ?? params.payerWalletAddress,
+        merchantWallet: errSettlement.merchantAddress ?? params.quote.recipientAddress,
+        merchantAssociatedTokenAccount:
+          errSettlement.merchantAssociatedTokenAccount ??
+          params.quote.merchantAssociatedTokenAccount,
+        network: 'solana-devnet',
+        status: 'LIVE_SETTLED',
+        authorizedAt: errSettlement.settledAt,
+        mode: 'LIVE',
+        paymentProofHeader: errSettlement.liveVoiceReceiptToken ?? '',
+      };
+      throw new PostSettlementExecutionError(
+        json.error?.message ||
+          `Payment settled on Solana Devnet, but AI generation failed (HTTP ${response.status}).`,
+        confirmedAuth,
+        effectiveRequestId
+      );
+    }
+
     throw new Error(
-      json.error?.message || `x402 settlement rejected by server (HTTP ${response.status}).`
+      json.error?.message || `x402 payment rejected by server (HTTP ${response.status}).`
     );
   }
 
@@ -269,20 +353,42 @@ export async function submitSignedX402Ask(params: {
     throw new Error('Server did not return a confirmed x402 V2 settlement transaction receipt.');
   }
 
+  const hydratedVoice = hydrateServerVoicePayload(json.voice);
+  if (hydratedVoice.mode === 'LIVE') {
+    hydratedVoice.simulatedNotice =
+      'GENUINE ELEVENLABS NEURAL AUDIO // Synthesized server-side after confirmed 0.20 USDC Solana Devnet x402 settlement.';
+  }
+
+  const hydratedAnswer: AIAnswerResult = {
+    ...json.answer,
+    mode: 'LIVE',
+    simulatedNotice:
+      'VERIFIED SOLANA DEVNET x402 BRIEFING // Generated via Google Gemini after confirmed 0.20 USDC on-chain settlement.',
+  };
+
   return {
+    requestId: effectiveRequestId,
     authorization: {
       transactionId: settleReceipt.transaction,
       quoteId: params.quote.questionId,
+      requestId: effectiveRequestId,
       amountUsdc: params.quote.amountUsdc,
       currency: 'USDC',
+      tokenMint: json.settlement.assetMint ?? params.quote.assetMint ?? SOLANA_DEVNET_USDC_MINT,
+      payerWallet:
+        settleReceipt.payer || json.settlement.payerAddress || params.payerWalletAddress,
+      merchantWallet: json.settlement.merchantAddress ?? params.quote.recipientAddress,
+      merchantAssociatedTokenAccount:
+        json.settlement.merchantAssociatedTokenAccount ??
+        params.quote.merchantAssociatedTokenAccount,
       network: 'solana-devnet',
       status: 'LIVE_SETTLED',
       authorizedAt: json.settlement.settledAt,
       mode: 'LIVE',
-      paymentProofHeader: '[REDACTED_X402_V2_SIGNATURE]',
+      paymentProofHeader: json.settlement.liveVoiceReceiptToken ?? '',
     },
-    answer: json.answer,
-    voice: json.voice,
+    answer: hydratedAnswer,
+    voice: hydratedVoice,
     voiceWarning: json.voiceWarning,
   };
 }

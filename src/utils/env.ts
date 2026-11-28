@@ -7,8 +7,11 @@ export interface PublicAppConfig {
   solanaRpcUrl: string;
 }
 
-const rawMode = import.meta.env.VITE_RUNTIME_MODE;
-const rawNetwork = import.meta.env.VITE_SOLANA_NETWORK;
+const metaEnv =
+  ((import.meta as unknown as { env?: Record<string, string | undefined> }).env) ?? {};
+
+const rawMode = metaEnv.VITE_RUNTIME_MODE;
+const rawNetwork = metaEnv.VITE_SOLANA_NETWORK;
 
 /**
  * Public frontend runtime configuration read from safe VITE_* variables.
@@ -17,9 +20,8 @@ const rawNetwork = import.meta.env.VITE_SOLANA_NETWORK;
 export const appConfig: PublicAppConfig = {
   // Enforce DEMO until LIVE backend providers are registered
   runtimeMode: rawMode === 'LIVE' ? 'DEMO' : 'DEMO',
-  apiBasePath: import.meta.env.VITE_API_BASE_PATH || '/api',
+  apiBasePath: metaEnv.VITE_API_BASE_PATH || '/api',
   defaultNetwork:
     rawNetwork === 'solana-mainnet-beta' ? 'solana-mainnet-beta' : 'solana-devnet',
-  solanaRpcUrl:
-    import.meta.env.VITE_SOLANA_RPC_URL || 'https://api.devnet.solana.com',
+  solanaRpcUrl: metaEnv.VITE_SOLANA_RPC_URL || 'https://api.devnet.solana.com',
 };

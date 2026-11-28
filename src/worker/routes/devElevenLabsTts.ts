@@ -4,7 +4,10 @@ import {
   validateSpeechInput,
 } from '../middleware/validation';
 import { ElevenLabsVoiceProvider } from '../providers/elevenLabsProvider';
-import { DemoServerX402PaymentProvider } from '../providers/solanaX402Provider';
+import {
+  DemoServerX402PaymentProvider,
+  verifyLiveVoiceReceiptToken,
+} from '../providers/solanaX402Provider';
 import type { RequestContext, WorkerEnv } from '../types';
 import { resolveWorkerRuntimeConfig } from '../utils/envConfig';
 import { HttpError, PaymentRequiredError } from '../utils/errors';
@@ -59,39 +62,44 @@ export async function handleDevElevenLabsTtsPost(
 
   const runtime = resolveWorkerRuntimeConfig(env, ctx.url);
 
-  // Arbitrary speech synthesis requires a verified simulated `X-PAYMENT` proof header.
-  // Fixed-sentence voice channel auditions (`audition: true`, locked strictly to `VOICE_AUDITION_SAMPLE_TEXT`
-  // and cached per Worker isolate + browser Blob URL) are permitted pre-settlement so users can hear
-  // each real ElevenLabs voice before choosing a channel.
+  // Arbitrary speech synthesis requires either:
+  // 1. A server-issued `live_receipt=...` token from a confirmed Solana Devnet x402 settlement, OR
+  // 2. A verified simulated `X-PAYMENT` proof header in DEMO mode.
+  let settledViaLiveReceipt = false;
   if (!audition) {
-    const demoPaymentVerifier = new DemoServerX402PaymentProvider({
-      cluster: runtime.cluster,
-      amountUsdc: runtime.questionPriceUsdc,
-    });
+    const liveReceiptCheck = verifyLiveVoiceReceiptToken(paymentHeader);
+    if (liveReceiptCheck.valid) {
+      settledViaLiveReceipt = true;
+    } else {
+      const demoPaymentVerifier = new DemoServerX402PaymentProvider({
+        cluster: runtime.cluster,
+        amountUsdc: runtime.questionPriceUsdc,
+      });
 
-    const requirements = await demoPaymentVerifier.createPaymentRequirements({
-      question: text.slice(0, 200),
-      resourcePath: ctx.url.pathname,
-    });
+      const requirements = await demoPaymentVerifier.createPaymentRequirements({
+        question: text.slice(0, 200),
+        resourcePath: ctx.url.pathname,
+      });
 
-    if (!paymentHeader || !paymentHeader.trim()) {
-      throw new PaymentRequiredError(
-        'HTTP 402 Payment Required: attach a valid X-PAYMENT authorization proof header.',
-        requirements as unknown as Record<string, unknown>
-      );
-    }
+      if (!paymentHeader || !paymentHeader.trim()) {
+        throw new PaymentRequiredError(
+          'HTTP 402 Payment Required: attach a valid X-PAYMENT authorization proof header.',
+          requirements as unknown as Record<string, unknown>
+        );
+      }
 
-    const verification = await demoPaymentVerifier.verifyPayment({
-      paymentHeader,
-      requirements,
-      signal,
-    });
+      const verification = await demoPaymentVerifier.verifyPayment({
+        paymentHeader,
+        requirements,
+        signal,
+      });
 
-    if (!verification.verified) {
-      throw new PaymentRequiredError(
-        verification.failureReason ?? 'Payment verification failed.',
-        requirements as unknown as Record<string, unknown>
-      );
+      if (!verification.verified) {
+        throw new PaymentRequiredError(
+          verification.failureReason ?? 'Payment verification failed.',
+          requirements as unknown as Record<string, unknown>
+        );
+      }
     }
   }
 
@@ -133,7 +141,7 @@ export async function handleDevElevenLabsTtsPost(
         'Cache-Control': 'private, max-age=900',
         'X-Request-Id': ctx.requestId,
         'X-PayPerAsk-Voice-Mode': 'LIVE',
-        'X-PayPerAsk-Payment-Mode': 'DEMO',
+        'X-PayPerAsk-Payment-Mode': settledViaLiveReceipt ? 'LIVE' : 'DEMO',
       },
     });
   }
@@ -142,8 +150,8 @@ export async function handleDevElevenLabsTtsPost(
     {
       requestId: ctx.requestId,
       voiceMode: 'LIVE',
-      paymentMode: 'DEMO',
-      paymentSimulated: true,
+      paymentMode: settledViaLiveReceipt ? 'LIVE' : 'DEMO',
+      paymentSimulated: !settledViaLiveReceipt,
       voice,
     },
     {

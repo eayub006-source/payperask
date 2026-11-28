@@ -219,6 +219,8 @@ export interface X402PaymentRequirements {
   amountUsdc: number;
   asset: string;
   payTo: string;
+  /** Derived SPL Associated Token Account PDA for `(payTo, asset)` on Solana Devnet */
+  merchantAssociatedTokenAccount?: string;
   resource: string;
   description: string;
   mimeType: 'application/json';
@@ -262,9 +264,15 @@ export interface PaymentSettlementOutcome {
   settledAt: string;
   network: Caip2SolanaNetwork;
   amountAtomicUnits: string;
+  assetMint?: string;
+  payerAddress?: string;
+  merchantAddress?: string;
+  merchantAssociatedTokenAccount?: string;
   mode: RuntimeExecutionMode;
   /** Official `@x402/core/http` Base64-encoded `PAYMENT-RESPONSE` header value */
   paymentResponseHeader?: string;
+  /** Short-lived server-issued receipt token authorizing zero-cost voice synthesis for settled LIVE briefings */
+  liveVoiceReceiptToken?: string;
   failureReason?: string;
 }
 

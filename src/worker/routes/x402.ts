@@ -13,8 +13,8 @@ import {
   X402_V2_HEADERS,
 } from '../utils/constants';
 import {
-  hasNonEmptySecret,
   isMainnetMisconfigured,
+  resolveMerchantRecipientWallet,
   resolveWorkerRuntimeConfig,
 } from '../utils/envConfig';
 import { HttpError } from '../utils/errors';
@@ -109,11 +109,8 @@ export async function handleX402QuotePost(
   const { question } = validateQuestionInput(body);
   const runtime = resolveWorkerRuntimeConfig(env, ctx.url);
 
-  const configuredRecipient =
-    env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT ?? env.X402_RECIPIENT_WALLET;
-  const recipientAddress = hasNonEmptySecret(configuredRecipient)
-    ? configuredRecipient!.trim()
-    : DEVNET_SANDBOX_RECIPIENT_OWNER;
+  const recipientAddress =
+    resolveMerchantRecipientWallet(env) ?? DEVNET_SANDBOX_RECIPIENT_OWNER;
 
   const provider = new SolanaX402PaymentProvider({
     cluster: 'solana-devnet',

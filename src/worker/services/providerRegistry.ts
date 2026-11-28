@@ -15,6 +15,7 @@ import {
 import type { WorkerEnv } from '../types';
 import {
   type ResolvedWorkerRuntimeConfig,
+  resolveMerchantRecipientWallet,
   resolveWorkerRuntimeConfig,
 } from '../utils/envConfig';
 import {
@@ -109,8 +110,7 @@ export function createBackendProviderRegistry(
       ? new SolanaX402PaymentProvider({
           cluster: runtimeConfig.cluster,
           amountUsdc: runtimeConfig.questionPriceUsdc,
-          recipientTokenAccount:
-            env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT ?? env.X402_RECIPIENT_WALLET,
+          recipientTokenAccount: resolveMerchantRecipientWallet(env),
           facilitatorUrl: env.X402_FACILITATOR_URL ?? 'https://x402.org/facilitator',
           facilitatorApiKey: env.X402_FACILITATOR_API_KEY,
           rpcUrl: env.SOLANA_RPC_URL,
@@ -216,9 +216,46 @@ export async function executeVerifiedPaidBriefing(params: {
     );
   }
 
-  // Only after both server-side verification AND settlement succeed may AI + Voice run:
+  // Only after both server-side verification AND settlement succeed may AI + Voice run.
+  // If Gemini fails AFTER on-chain settlement has already confirmed, attach the confirmed
+  // `settlement` receipt to the error so the client & ledger never lose the verified tx signature.
   const geminiStartedAt = Date.now();
-  const answer = await registry.ai.generateAnswer(question, { signal });
+  let answer;
+  try {
+    answer = await registry.ai.generateAnswer(question, { signal });
+  } catch (err) {
+    if (err instanceof HttpError) {
+      throw new HttpError(
+        err.status,
+        err.code,
+        err.message,
+        {
+          ...(err.details ?? {}),
+          settlement,
+        },
+        settlement.paymentResponseHeader
+          ? {
+              'PAYMENT-RESPONSE': settlement.paymentResponseHeader,
+              'Access-Control-Expose-Headers':
+                'PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Request-Id',
+            }
+          : undefined
+      );
+    }
+    throw new HttpError(
+      502,
+      'PAID_AI_GENERATION_FAILED',
+      'Payment was confirmed, but upstream AI answer generation failed.',
+      { settlement },
+      settlement.paymentResponseHeader
+        ? {
+            'PAYMENT-RESPONSE': settlement.paymentResponseHeader,
+            'Access-Control-Expose-Headers':
+              'PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Request-Id',
+          }
+        : undefined
+    );
+  }
   const geminiElapsedMs = Math.max(1, Date.now() - geminiStartedAt);
 
   const rawSpeechText = `${answer.summary} ${answer.bodyParagraphs.join(' ')}`
@@ -251,19 +288,15 @@ export async function executeVerifiedPaidBriefing(params: {
     } catch (err) {
       // Never discard a verified/settled Gemini answer if ElevenLabs TTS encounters an upstream failure.
       // Fall back cleanly to honest `DEMO` voice metadata and attach `voiceWarning`.
-      if (registry.profile === 'gemini_dev_bridge' || skipTtsSynthesis === false) {
-        const demoFallback = new DemoServerVoiceProvider();
-        voice = await demoFallback.synthesize(speechText, voiceId, { signal });
-        voiceWarning = {
-          code: err instanceof HttpError ? err.code : 'ELEVENLABS_UNAVAILABLE',
-          message:
-            err instanceof HttpError
-              ? err.message
-              : 'ElevenLabs voice synthesis unavailable; using simulated preview envelope.',
-        };
-      } else {
-        throw err;
-      }
+      const demoFallback = new DemoServerVoiceProvider();
+      voice = await demoFallback.synthesize(speechText, voiceId, { signal });
+      voiceWarning = {
+        code: err instanceof HttpError ? err.code : 'ELEVENLABS_UNAVAILABLE',
+        message:
+          err instanceof HttpError
+            ? err.message
+            : 'ElevenLabs voice synthesis unavailable; using simulated preview envelope.',
+      };
     }
   }
   const ttsElapsedMs = Math.max(1, Date.now() - ttsStartedAt);

@@ -24,7 +24,7 @@ function buildSessionCacheKey(voiceId: string, transcript: string): string {
 }
 
 function base64ToBlobUrl(base64Audio: string, contentType = 'audio/mpeg'): string {
-  const binary = window.atob(base64Audio);
+  const binary = globalThis.atob(base64Audio);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);

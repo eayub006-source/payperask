@@ -87,8 +87,18 @@ export function resolveQuestionPriceUsdc(env: WorkerEnv): number {
   return Number(parsed.toFixed(2));
 }
 
+export function resolveMerchantRecipientWallet(env: WorkerEnv): string | undefined {
+  if (hasNonEmptySecret(env.X402_RECIPIENT_WALLET)) {
+    return env.X402_RECIPIENT_WALLET!.trim();
+  }
+  if (hasNonEmptySecret(env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT)) {
+    return env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT!.trim();
+  }
+  return undefined;
+}
+
 export function resolveSolanaCluster(env: WorkerEnv): SolanaClusterSlug {
-  // Phase 3A explicitly disallows Solana Mainnet and locks all x402 operations to Solana Devnet.
+  // Phase 3B explicitly disallows Solana Mainnet and locks all x402 operations to Solana Devnet.
   const raw = env.SOLANA_NETWORK?.trim().toLowerCase();
   if (raw === 'solana-devnet' || !raw) {
     return 'solana-devnet';
@@ -181,9 +191,7 @@ export function resolveWorkerRuntimeConfig(
 
   const geminiSecretPresent = hasNonEmptySecret(env.GEMINI_API_KEY);
   const elevenLabsSecretPresent = hasNonEmptySecret(env.ELEVENLABS_API_KEY);
-  const recipientConfigured = hasNonEmptySecret(
-    env.X402_RECIPIENT_USDC_TOKEN_ACCOUNT ?? env.X402_RECIPIENT_WALLET
-  );
+  const recipientConfigured = Boolean(resolveMerchantRecipientWallet(env));
   const facilitatorUrl = resolveFacilitatorUrl(env);
   const solanaRpcUrl = resolveSolanaRpcUrl(env);
   const facilitatorConfigured = Boolean(facilitatorUrl.startsWith('https://'));

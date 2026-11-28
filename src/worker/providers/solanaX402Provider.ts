@@ -42,6 +42,11 @@ import {
 import { hasNonEmptySecret } from '../utils/envConfig';
 import { HttpError, UnconfiguredProviderError } from '../utils/errors';
 import { createRequestId, sha256Hex, usdcToAtomicUnits } from '../utils/http';
+import {
+  deriveMerchantUsdcAta,
+  isValidSolanaTxSignature,
+  verifySolanaTransferTransactionIndependently,
+} from './solanaTxVerifier';
 
 export interface X402ProviderConfig {
   cluster: SolanaClusterSlug;
@@ -65,8 +70,21 @@ export interface X402ProviderConfig {
  */
 let inFlightSettlementCache = new SettlementCache();
 const completedPaymentDigests = new Map<string, { settledAtMs: number; txSignature: string }>();
+const completedSettlementSignatures = new Map<string, number>();
 const MAX_COMPLETED_DIGESTS = 1024;
 const COMPLETED_DIGEST_TTL_MS = 30 * 60_000;
+
+/**
+ * Short-lived server-issued receipt tokens (`TTL = 30 min`, bounded to 512 entries)
+ * issued ONLY after a real Solana Devnet x402 settlement succeeds.
+ * Allows the paid client session to synthesize and re-synthesize neural voice channels
+ * via `/api/dev/elevenlabs-tts` without re-transmitting raw `PAYMENT-SIGNATURE` headers.
+ */
+const settledLiveVoiceReceipts = new Map<
+  string,
+  { issuedAtMs: number; txSignature: string; payerAddress?: string }
+>();
+const MAX_VOICE_RECEIPTS = 512;
 
 interface CachedFacilitatorProbe {
   expiresAtMs: number;
@@ -78,7 +96,44 @@ let cachedFacilitatorProbe: CachedFacilitatorProbe | null = null;
 export function resetX402StateForTests(): void {
   inFlightSettlementCache = new SettlementCache();
   completedPaymentDigests.clear();
+  completedSettlementSignatures.clear();
+  settledLiveVoiceReceipts.clear();
   cachedFacilitatorProbe = null;
+}
+
+export function issueLiveVoiceReceiptToken(
+  txSignature: string,
+  payerAddress?: string
+): string {
+  const nowMs = Date.now();
+  if (settledLiveVoiceReceipts.size >= MAX_VOICE_RECEIPTS) {
+    for (const [token, meta] of settledLiveVoiceReceipts.entries()) {
+      if (nowMs - meta.issuedAtMs >= COMPLETED_DIGEST_TTL_MS) {
+        settledLiveVoiceReceipts.delete(token);
+      }
+    }
+    if (settledLiveVoiceReceipts.size >= MAX_VOICE_RECEIPTS) {
+      const oldest = settledLiveVoiceReceipts.keys().next().value;
+      if (oldest !== undefined) settledLiveVoiceReceipts.delete(oldest);
+    }
+  }
+  const token = `x402-v2 live_receipt=${createRequestId()}`;
+  settledLiveVoiceReceipts.set(token, { issuedAtMs: nowMs, txSignature, payerAddress });
+  return token;
+}
+
+export function verifyLiveVoiceReceiptToken(
+  headerValue: string | null | undefined
+): { valid: boolean; txSignature?: string } {
+  if (!headerValue) return { valid: false };
+  const trimmed = headerValue.trim();
+  const entry = settledLiveVoiceReceipts.get(trimmed);
+  if (!entry) return { valid: false };
+  if (Date.now() - entry.issuedAtMs >= COMPLETED_DIGEST_TTL_MS) {
+    settledLiveVoiceReceipts.delete(trimmed);
+    return { valid: false };
+  }
+  return { valid: true, txSignature: entry.txSignature };
 }
 
 function pruneCompletedDigests(nowMs: number): void {
@@ -106,9 +161,24 @@ function isDigestAlreadySettled(digest: string, nowMs = Date.now()): boolean {
   return true;
 }
 
+function isTxSignatureAlreadySettled(txSig: string, nowMs = Date.now()): boolean {
+  const settledAt = completedSettlementSignatures.get(txSig);
+  if (settledAt === undefined) return false;
+  if (nowMs - settledAt >= COMPLETED_DIGEST_TTL_MS) {
+    completedSettlementSignatures.delete(txSig);
+    return false;
+  }
+  return true;
+}
+
 function recordCompletedDigest(digest: string, txSignature: string, nowMs = Date.now()): void {
   pruneCompletedDigests(nowMs);
   completedPaymentDigests.set(digest, { settledAtMs: nowMs, txSignature });
+  if (completedSettlementSignatures.size >= MAX_COMPLETED_DIGESTS) {
+    const oldest = completedSettlementSignatures.keys().next().value;
+    if (oldest !== undefined) completedSettlementSignatures.delete(oldest);
+  }
+  completedSettlementSignatures.set(txSignature, nowMs);
 }
 
 function createConfiguredFacilitatorClient(params: {
@@ -557,6 +627,22 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
       );
     }
 
+    let merchantAssociatedTokenAccount: string;
+    try {
+      merchantAssociatedTokenAccount = await deriveMerchantUsdcAta(
+        primary.payTo,
+        primary.asset
+      );
+    } catch (err) {
+      throw new HttpError(
+        503,
+        'X402_INVALID_MERCHANT_WALLET',
+        err instanceof Error
+          ? err.message
+          : 'Configured X402_RECIPIENT_WALLET is not a valid Solana base58 address.'
+      );
+    }
+
     const questionSha256 = await sha256Hex(input.question.trim());
     const expiresAt = new Date(
       Date.now() + SECURITY_LIMITS.QUOTE_TTL_SECONDS * 1000
@@ -573,6 +659,7 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
       amountUsdc: this.amountUsdc,
       asset: primary.asset,
       payTo: primary.payTo,
+      merchantAssociatedTokenAccount,
       resource: input.resourcePath,
       description: 'PayPerAsk AI Briefing + Neural Voice Synthesis (0.20 USDC)',
       mimeType: 'application/json',
@@ -712,6 +799,27 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
       };
     }
 
+    // Layer 1: Independent server-side cryptographic & SPL TransferChecked instruction verification
+    // (Ed25519 signature over messageBytes, mint === Devnet USDC, decimals === 6, amount === 200000,
+    // destination === derived merchant ATA, authority !== feePayer).
+    const independentCheck = await verifySolanaTransferTransactionIndependently(
+      wireTx,
+      input.requirements
+    );
+    if (!independentCheck.valid) {
+      return {
+        verified: false,
+        quoteId: input.requirements.quoteId,
+        network: this.network,
+        mode: 'LIVE',
+        idempotencyKey,
+        failureReason:
+          independentCheck.failureReason ??
+          'Independent Solana transaction cryptographic/transfer verification failed.',
+      };
+    }
+
+    // Layer 2: Official x402 V2 facilitator verification (`x402ResourceServer.verifyPayment`)
     const server = this.buildResourceServer();
     try {
       await server.initialize();
@@ -723,7 +831,7 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
       if (!verifyResult.isValid) {
         return {
           verified: false,
-          payerAddress: verifyResult.payer,
+          payerAddress: verifyResult.payer ?? independentCheck.payerAddress,
           quoteId: input.requirements.quoteId,
           network: this.network,
           mode: 'LIVE',
@@ -737,7 +845,7 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
 
       return {
         verified: true,
-        payerAddress: verifyResult.payer,
+        payerAddress: verifyResult.payer || independentCheck.payerAddress,
         quoteId: input.requirements.quoteId,
         network: this.network,
         mode: 'LIVE',
@@ -824,7 +932,7 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
         this.toCoreRequirements(input.requirements)
       );
 
-      if (!settleResult.success || !settleResult.transaction) {
+      if (!settleResult.success || !isValidSolanaTxSignature(settleResult.transaction)) {
         inFlightSettlementCache.delete(idempotencyKey);
         return {
           settled: false,
@@ -836,11 +944,30 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
           failureReason:
             settleResult.errorMessage ||
             settleResult.errorReason ||
-            'Facilitator failed to settle Solana Devnet transaction.',
+            'Facilitator did not return a valid confirmed Solana transaction signature.',
+        };
+      }
+
+      if (isTxSignatureAlreadySettled(settleResult.transaction)) {
+        inFlightSettlementCache.delete(idempotencyKey);
+        return {
+          settled: false,
+          transactionSignature: null,
+          settledAt: new Date().toISOString(),
+          network: this.network,
+          amountAtomicUnits: input.requirements.maxAmountRequired,
+          mode: 'LIVE',
+          failureReason:
+            'Replay rejected: settlement transaction signature has already been redeemed.',
         };
       }
 
       recordCompletedDigest(idempotencyKey, settleResult.transaction);
+      const payerAddress = settleResult.payer || input.verification.payerAddress;
+      const liveVoiceReceiptToken = issueLiveVoiceReceiptToken(
+        settleResult.transaction,
+        payerAddress
+      );
 
       return {
         settled: true,
@@ -848,8 +975,13 @@ export class SolanaX402PaymentProvider implements PaymentProcessingService {
         settledAt: new Date().toISOString(),
         network: this.network,
         amountAtomicUnits: settleResult.amount ?? input.requirements.maxAmountRequired,
+        assetMint: input.requirements.asset,
+        payerAddress,
+        merchantAddress: input.requirements.payTo,
+        merchantAssociatedTokenAccount: input.requirements.merchantAssociatedTokenAccount,
         mode: 'LIVE',
         paymentResponseHeader: encodePaymentResponseHeader(settleResult),
+        liveVoiceReceiptToken,
       };
     } catch (err) {
       inFlightSettlementCache.delete(idempotencyKey);
