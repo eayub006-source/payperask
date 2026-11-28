@@ -11,6 +11,7 @@ import {
   services,
 } from '../services';
 import {
+  PostSettlementExecutionError,
   requestX402DevnetQuote,
   signX402DevnetPaymentHeader,
   submitSignedX402Ask,
@@ -260,37 +261,42 @@ export const Workspace: React.FC = () => {
           question: question.trim(),
           voiceId: selectedVoiceId,
           quote,
+          payerWalletAddress: activeWallet.address ?? signer.address,
           paymentHeaders,
-          skipTtsSynthesis: true,
           signal: controller.signal,
         });
 
         setAuthorization(settledResult.authorization);
         setAnswer(settledResult.answer);
 
-        setPhase('synthesizing_voice');
-        const speechText = `${settledResult.answer.summary} ${settledResult.answer.bodyParagraphs.join(' ')}`
-          .replace(/\s+/g, ' ')
-          .trim();
-
-        let synthesizedVoice: SynthesizedVoiceResult;
-        try {
-          synthesizedVoice = await selectVoiceSynthesisService('LIVE').synthesizeSpeech({
-            text: speechText,
-            voiceId: selectedVoiceId,
-            paymentProof: settledResult.authorization,
-            signal: controller.signal,
-          });
-        } catch (ttsErr) {
-          if (ttsErr instanceof DOMException && ttsErr.name === 'AbortError') {
-            throw ttsErr;
+        let synthesizedVoice: SynthesizedVoiceResult = settledResult.voice;
+        if (synthesizedVoice.mode !== 'LIVE' || !synthesizedVoice.audioUrl) {
+          // Bundled server TTS fell back or was skipped — attempt standalone ElevenLabs synthesis
+          // using the server-issued `liveVoiceReceiptToken` on `settledResult.authorization.paymentProofHeader`
+          setPhase('synthesizing_voice');
+          const speechText = `${settledResult.answer.summary} ${settledResult.answer.bodyParagraphs.join(' ')}`
+            .replace(/\s+/g, ' ')
+            .trim();
+          try {
+            synthesizedVoice = await selectVoiceSynthesisService('LIVE').synthesizeSpeech({
+              text: speechText,
+              voiceId: selectedVoiceId,
+              paymentProof: settledResult.authorization,
+              signal: controller.signal,
+            });
+          } catch (ttsErr) {
+            if (ttsErr instanceof DOMException && ttsErr.name === 'AbortError') {
+              throw ttsErr;
+            }
+            const warnText =
+              settledResult.voiceWarning?.message ||
+              (ttsErr instanceof Error ? ttsErr.message : 'audio unavailable');
+            setAudioNotice(
+              `ElevenLabs TTS encountered an upstream error (${warnText}). Confirmed Devnet briefing preserved above; player is using preview envelope.`
+            );
           }
-          setAudioNotice(
-            `ElevenLabs TTS encountered an upstream error (${
-              ttsErr instanceof Error ? ttsErr.message : 'audio unavailable'
-            }). Confirmed Devnet briefing preserved above; player is using preview envelope.`
-          );
-          synthesizedVoice = settledResult.voice;
+        } else if (settledResult.voiceWarning?.message) {
+          setAudioNotice(settledResult.voiceWarning.message);
         }
 
         setVoiceResult(synthesizedVoice);
@@ -299,6 +305,14 @@ export const Workspace: React.FC = () => {
         addTransaction({
           id: generateDemoId('live_tx'),
           txHashPlaceholder: settledResult.authorization.transactionId,
+          txSignature: settledResult.authorization.transactionId,
+          requestId: settledResult.requestId,
+          tokenMint: settledResult.authorization.tokenMint,
+          caip2Network: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+          payerWallet: settledResult.authorization.payerWallet,
+          merchantWallet: settledResult.authorization.merchantWallet,
+          merchantAssociatedTokenAccount:
+            settledResult.authorization.merchantAssociatedTokenAccount,
           question: settledResult.answer.question,
           answerSummary: settledResult.answer.summary,
           answerBody: settledResult.answer.bodyParagraphs,
@@ -316,6 +330,41 @@ export const Workspace: React.FC = () => {
         setPhase('completed');
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
+
+        // If on-chain settlement succeeded before an upstream Gemini failure, preserve the real
+        // Solana transaction signature in both UI authorization state and the Transaction Ledger.
+        if (err instanceof PostSettlementExecutionError) {
+          setAuthorization(err.authorization);
+          await refreshDevnetBalances();
+          const voiceProfile = services.voice.getVoiceById(selectedVoiceId);
+          addTransaction({
+            id: generateDemoId('live_tx'),
+            txHashPlaceholder: err.authorization.transactionId,
+            txSignature: err.authorization.transactionId,
+            requestId: err.requestId ?? err.authorization.requestId,
+            tokenMint: err.authorization.tokenMint,
+            caip2Network: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+            payerWallet: err.authorization.payerWallet,
+            merchantWallet: err.authorization.merchantWallet,
+            merchantAssociatedTokenAccount:
+              err.authorization.merchantAssociatedTokenAccount,
+            question: question.trim(),
+            answerSummary: `On-chain payment settled (${err.authorization.transactionId}), but upstream AI generation failed: ${err.message}`,
+            amountUsdc: err.authorization.amountUsdc,
+            currency: 'USDC',
+            status: 'LIVE_FAILED',
+            createdAt: err.authorization.authorizedAt,
+            network: 'solana-devnet',
+            voiceId: voiceProfile.id,
+            voiceName: voiceProfile.name,
+            durationSeconds: 0,
+            mode: 'LIVE',
+          });
+          setErrorMessage(err.message);
+          setPhase('failed');
+          return;
+        }
+
         const message =
           err instanceof Error
             ? err.message
@@ -500,7 +549,8 @@ export const Workspace: React.FC = () => {
         .replace(/\s+/g, ' ')
         .trim();
       const shouldUseLiveVoice =
-        settings.aiProviderMode === 'LIVE' && Boolean(authorization?.paymentProofHeader);
+        (settings.aiProviderMode === 'LIVE' || authorization?.mode === 'LIVE') &&
+        Boolean(authorization?.paymentProofHeader);
       const activeVoiceService = selectVoiceSynthesisService(
         shouldUseLiveVoice ? 'LIVE' : 'DEMO'
       );

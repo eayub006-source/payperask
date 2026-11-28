@@ -8,7 +8,7 @@
     "dev:worker": "vite build && wrangler dev --ip 0.0.0.0 --port 8787",
     "build": "tsc -b && vite build",
     "lint": "tsc -b --force",
-    "test": "esbuild tests/workerFoundation.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/worker-test.mjs && node .wrangler/worker-test.mjs && esbuild tests/phase3aX402Solana.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/phase3a-test.mjs && node .wrangler/phase3a-test.mjs && rm -f .wrangler/worker-test.mjs .wrangler/phase3a-test.mjs",
+    "test": "esbuild tests/workerFoundation.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/worker-test.mjs && node .wrangler/worker-test.mjs && esbuild tests/phase3aX402Solana.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/phase3a-test.mjs && node .wrangler/phase3a-test.mjs && esbuild tests/phase3bEndToEndPayment.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/phase3b-test.mjs && node .wrangler/phase3b-test.mjs && rm -f .wrangler/worker-test.mjs .wrangler/phase3a-test.mjs .wrangler/phase3b-test.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
@@ -16,6 +16,8 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@google/genai": "^3.6.1",
+    "@solana-program/token": "^0.18.0",
+    "@solana-program/token-2022": "^0.20.1",
     "@solana/kit": "^8.6.0",
     "@solana/wallet-standard-features": "^1.5.0",
     "@wallet-standard/app": "^1.1.1",

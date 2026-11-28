@@ -44,6 +44,7 @@ export interface PaymentQuote {
   assetMint?: string;
   feePayer?: string;
   recipientAddress: string;
+  merchantAssociatedTokenAccount?: string;
   recipientConfigured?: boolean;
   liveSettlementEnabled?: boolean;
   expiresAt: string;
@@ -53,8 +54,13 @@ export interface PaymentQuote {
 export interface PaymentAuthorizationResult {
   transactionId: string;
   quoteId: string;
+  requestId?: string;
   amountUsdc: number;
   currency: 'USDC';
+  tokenMint?: string;
+  payerWallet?: string;
+  merchantWallet?: string;
+  merchantAssociatedTokenAccount?: string;
   network: SolanaNetwork;
   status: 'DEMO_SETTLED' | 'LIVE_SETTLED' | 'FAILED';
   authorizedAt: string;
@@ -118,6 +124,20 @@ export type TransactionStatus =
 export interface TransactionRecord {
   id: string;
   txHashPlaceholder: string;
+  /** Verifiable Solana transaction signature (present ONLY for genuine on-chain LIVE transactions) */
+  txSignature?: string;
+  /** Server X-Request-Id associated with the verified paid execution */
+  requestId?: string;
+  /** SPL Token Mint address (e.g. Devnet USDC 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU) */
+  tokenMint?: string;
+  /** CAIP-2 chain identifier (solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1) */
+  caip2Network?: string;
+  /** Customer Solana wallet address that authorized the transfer */
+  payerWallet?: string;
+  /** Merchant recipient Solana wallet address */
+  merchantWallet?: string;
+  /** Merchant SPL Associated Token Account PDA */
+  merchantAssociatedTokenAccount?: string;
   question: string;
   answerSummary: string;
   answerBody?: string[];

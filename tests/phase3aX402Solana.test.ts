@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
+import {
+  findAssociatedTokenPda,
+  getTransferCheckedInstruction,
+} from '@solana-program/token-2022';
 import {
   address,
   appendTransactionMessageInstructions,
   compileTransaction,
   createKeyPairSignerFromBytes,
   createTransactionMessage,
+  getBase58Decoder,
   getBase64EncodedWireTransaction,
   getTransactionEncoder,
   pipe,
@@ -70,9 +76,21 @@ import { HttpError, PaymentRequiredError } from '../src/worker/utils/errors';
 
 const DEVNET_CAIP2 = SOLANA_CAIP2_BY_CLUSTER['solana-devnet'];
 const MOCK_FACILITATOR_FEE_PAYER = 'CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5';
-const MOCK_RECIPIENT_OWNER = '8x2tP2s5k9uJ8vF6mK4r1Q7c3N9b5V2w4X6y8Z1a2B3c';
+const MOCK_RECIPIENT_OWNER = 'DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy';
 const MOCK_PAYER_ADDRESS = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 const MOCK_BLOCKHASH = '11111111111111111111111111111111';
+
+function makeDeterministicTxSig(seed: number): string {
+  const bytes = new Uint8Array(64);
+  for (let i = 0; i < 64; i += 1) {
+    bytes[i] = (seed + i * 19 + 7) % 256;
+  }
+  return getBase58Decoder().decode(bytes);
+}
+
+const VALID_TEST_SIG_DEFAULT = makeDeterministicTxSig(11);
+const VALID_TEST_SIG_ORDERED = makeDeterministicTxSig(22);
+const VALID_TEST_SIG_CONCURRENT = makeDeterministicTxSig(33);
 
 function createMockContext(urlStr: string): RequestContext {
   return {
@@ -132,7 +150,7 @@ function createMockFacilitator(overrides?: {
       }
       return {
         success: true,
-        transaction: '5xConfirmedSolanaDevnetTxSig99999999999999999999999999999999',
+        transaction: VALID_TEST_SIG_DEFAULT,
         network: paymentRequirements.network,
         payer: MOCK_PAYER_ADDRESS,
         amount: paymentRequirements.amount,
@@ -161,7 +179,28 @@ async function buildSignedMockWireTransactionBase64(): Promise<{
 
   const signer = await createKeyPairSignerFromBytes(combined64);
 
-  const memoProgram = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
+  const [payerAta] = await findAssociatedTokenPda({
+    mint: address(SOLANA_DEVNET_USDC_MINT),
+    owner: signer.address,
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+  });
+  const [merchantAta] = await findAssociatedTokenPda({
+    mint: address(SOLANA_DEVNET_USDC_MINT),
+    owner: address(MOCK_RECIPIENT_OWNER),
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+  });
+  const transferInstruction = getTransferCheckedInstruction(
+    {
+      source: payerAta,
+      mint: address(SOLANA_DEVNET_USDC_MINT),
+      destination: merchantAta,
+      authority: signer,
+      amount: 200_000n,
+      decimals: 6,
+    },
+    { programAddress: TOKEN_PROGRAM_ADDRESS }
+  );
+
   const txMessage = pipe(
     createTransactionMessage({ version: 0 }),
     (m) => setTransactionMessageFeePayer(address(MOCK_FACILITATOR_FEE_PAYER), m),
@@ -175,22 +214,7 @@ async function buildSignedMockWireTransactionBase64(): Promise<{
         },
         m
       ),
-    (m) =>
-      appendTransactionMessageInstructions(
-        [
-          {
-            programAddress: memoProgram,
-            accounts: [
-              {
-                address: signer.address,
-                role: 2, // READONLY_SIGNER
-              },
-            ],
-            data: new TextEncoder().encode('x402-v2-test-transfer'),
-          },
-        ],
-        m
-      )
+    (m) => appendTransactionMessageInstructions([transferInstruction], m)
   );
 
   const compiled = compileTransaction(txMessage);
@@ -925,7 +949,7 @@ async function runPhase3APart2(): Promise<void> {
       callOrder.push('settle');
       return {
         success: true,
-        transaction: '4vJ9ConfirmedDevnetSignature88888888888888888888888888',
+        transaction: VALID_TEST_SIG_ORDERED,
         network: req.network,
         payer: MOCK_PAYER_ADDRESS,
         amount: req.amount,
@@ -977,10 +1001,7 @@ async function runPhase3APart2(): Promise<void> {
   assert.equal(typeof paymentResponseHeader, 'string');
   const decodedSettle = decodePaymentResponseHeader(paymentResponseHeader!);
   assert.equal(decodedSettle.success, true);
-  assert.equal(
-    decodedSettle.transaction,
-    '4vJ9ConfirmedDevnetSignature88888888888888888888888888'
-  );
+  assert.equal(decodedSettle.transaction, VALID_TEST_SIG_ORDERED);
 
   // Ensure raw `PAYMENT-SIGNATURE` header is NEVER echoed in response JSON
   const paidAskRawText = await paidAskRes.text();
@@ -1041,7 +1062,7 @@ async function runPhase3APart2(): Promise<void> {
         await new Promise((r) => setTimeout(r, 40));
         return {
           success: true,
-          transaction: 'ConcurrentWinnerTxSig111111111111111111111111111',
+          transaction: VALID_TEST_SIG_CONCURRENT,
           network: req.network,
           payer: MOCK_PAYER_ADDRESS,
           amount: req.amount,

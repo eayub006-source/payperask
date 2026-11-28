@@ -248,6 +248,26 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
             </div>
           </div>
 
+          {/* Explicit Mode & Status Telemetry Strip */}
+          <div className="grid divide-y divide-border-subtle border border-border-subtle bg-canvas font-mono text-[10px] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div className="flex items-center justify-between px-3.5 py-2">
+              <span className="uppercase tracking-wider text-ink-muted">AI Provider</span>
+              <span className={aiMode === 'LIVE' ? 'font-semibold text-accent' : 'text-signal-amber'}>
+                {aiMode}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-3.5 py-2">
+              <span className="uppercase tracking-wider text-ink-muted">Network</span>
+              <span className="font-semibold text-ink-primary">SOLANA DEVNET</span>
+            </div>
+            <div className="flex items-center justify-between px-3.5 py-2">
+              <span className="uppercase tracking-wider text-ink-muted">Payment</span>
+              <span className={isLivePayment ? 'font-semibold text-accent' : 'text-signal-amber'}>
+                {isLivePayment ? 'LIVE' : 'DEMO'}
+              </span>
+            </div>
+          </div>
+
           {/* Explicit Payment Status & Transaction Status Strip */}
           <div className="grid divide-y divide-border-subtle border border-border-subtle bg-canvas font-mono text-[11px] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
             <div className="flex items-center justify-between px-3.5 py-2.5">
@@ -266,14 +286,14 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-signal-amber" />
                 <div className="space-y-1">
                   <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-signal-amber">
-                    Phase 3A Production Charging Isolation Active
+                    Server Live Settlement Disabled in Current Environment
                   </p>
                   <p className="text-ink-secondary">
                     This authentic HTTP 402 quote was verified live against the Solana Devnet x402 V2
                     facilitator (<code className="font-mono">PAYMENT-REQUIRED</code> header decoded).
-                    Server-side live charging remains safely locked until{' '}
-                    <code className="font-mono">X402_LIVE_SETTLEMENT_ENABLED=true</code> and a merchant
-                    Devnet USDC ATA are enabled in Phase 3B.
+                    To execute live Devnet USDC settlement on this Worker deployment, provision{' '}
+                    <code className="font-mono">X402_RECIPIENT_WALLET</code> (with an initialized Devnet
+                    USDC ATA) and set <code className="font-mono">X402_LIVE_SETTLEMENT_ENABLED=true</code>.
                   </p>
                 </div>
               </div>
@@ -467,13 +487,28 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
               <p className="text-ink-secondary">
                 {errorMessage ?? 'The signature or verification request did not complete.'}
               </p>
+              {authorization?.status === 'LIVE_SETTLED' && (
+                <p className="pt-1 font-mono text-[11px] text-accent">
+                  Confirmed Devnet TX recorded in Ledger:{' '}
+                  <a
+                    href={`https://explorer.solana.com/tx/${authorization.transactionId}?cluster=devnet`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    {truncateAddress(authorization.transactionId, 10, 8)}
+                  </a>
+                </p>
+              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 font-mono text-[11px] text-ink-muted">
               <ShieldAlert className="h-3.5 w-3.5 text-accent" />
-              Atomic x402 guarantee: unverified or rejected requests never settle USDC.
+              {authorization?.status === 'LIVE_SETTLED'
+                ? 'On-chain settlement confirmed & preserved in your Transaction Ledger.'
+                : 'Atomic x402 guarantee: unverified or rejected requests never settle USDC.'}
             </span>
 
             <button
