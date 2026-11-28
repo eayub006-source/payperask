@@ -41,6 +41,7 @@ export const Workspace: React.FC = () => {
   const {
     settings,
     wallet,
+    backendCapabilities,
     transactions,
     connectWallet,
     connectRealPhantomWallet,
@@ -51,6 +52,12 @@ export const Workspace: React.FC = () => {
     updatePaymentRailMode,
     addTransaction,
   } = useApp();
+
+  const backendReachable = Boolean(backendCapabilities?.reachable);
+  const backendLiveSettlementEnabled =
+    backendReachable &&
+    (backendCapabilities?.config?.features.livePaymentsEnabled === true ||
+      backendCapabilities?.health?.subsystemModes?.payments === 'LIVE');
 
   const voices = services.voice.listVoices();
   const [question, setQuestion] = useState('');
@@ -100,19 +107,23 @@ export const Workspace: React.FC = () => {
   }, []);
 
   const usageInsights = useMemo(() => {
-    const settled = transactions.filter(
-      (t) => t.status === 'DEMO_COMPLETED' || t.status === 'LIVE_COMPLETED'
-    );
-    const totalSpend = settled.reduce((sum, item) => sum + item.amountUsdc, 0);
+    const demoSettled = transactions.filter((t) => t.status === 'DEMO_COMPLETED');
+    const liveSettled = transactions.filter((t) => t.status === 'LIVE_COMPLETED');
+    const allSettled = [...demoSettled, ...liveSettled];
+    const demoSpend = demoSettled.reduce((sum, item) => sum + item.amountUsdc, 0);
+    const liveSpend = liveSettled.reduce((sum, item) => sum + item.amountUsdc, 0);
     const avgDuration =
-      settled.length > 0
+      allSettled.length > 0
         ? Math.round(
-            settled.reduce((sum, item) => sum + item.durationSeconds, 0) / settled.length
+            allSettled.reduce((sum, item) => sum + item.durationSeconds, 0) /
+              allSettled.length
           )
         : 0;
     return {
-      settledCount: settled.length,
-      totalSpend,
+      demoSettledCount: demoSettled.length,
+      liveSettledCount: liveSettled.length,
+      demoSpend,
+      liveSpend,
       avgDuration,
     };
   }, [transactions]);
@@ -585,8 +596,19 @@ export const Workspace: React.FC = () => {
   };
 
   const recentCompleted = transactions
-    .filter((t) => t.status === 'DEMO_COMPLETED')
+    .filter((t) => t.status === 'LIVE_COMPLETED' || t.status === 'DEMO_COMPLETED')
     .slice(0, 3);
+
+  const studioSubtitle =
+    settings.paymentRailMode === 'LIVE' && backendLiveSettlementEnabled
+      ? 'Solana Devnet x402 V2 LIVE USDC settlement, Google Gemini AI, and ElevenLabs Neural TTS active.'
+      : settings.paymentRailMode === 'LIVE' && !backendLiveSettlementEnabled
+        ? backendReachable
+          ? 'Devnet x402 V2 HTTP 402 quote review active; Worker live USDC settlement is currently disabled (X402_LIVE_SETTLEMENT_ENABLED=false).'
+          : 'Devnet x402 V2 HTTP 402 quote review selected; checking Worker settlement status (/api/config)...'
+        : settings.aiProviderMode === 'LIVE'
+          ? 'LIVE Google Gemini AI & ElevenLabs Neural TTS active via Cloudflare Worker secrets. x402 payment rail is set to DEMO mode (0.00 real USDC charged).'
+          : 'Simulated x402 V2 settlement, Gemini briefing synthesis, and ElevenLabs voice mastering.';
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
@@ -603,9 +625,7 @@ export const Workspace: React.FC = () => {
           </div>
 
           <p className="max-w-sm text-xs leading-relaxed text-ink-secondary">
-            {settings.aiProviderMode === 'LIVE'
-              ? 'LIVE Google Gemini AI & ElevenLabs Neural TTS active via Cloudflare Worker secrets. x402 payment remains simulated in DEMO mode.'
-              : 'Simulated x402 V2 settlement, Gemini briefing synthesis, and ElevenLabs voice mastering.'}{' '}
+            {studioSubtitle}{' '}
             Press <kbd className="border border-border px-1 font-mono text-[10px]">⌘K</kbd> anytime
             for Quick Ask.
           </p>
@@ -664,7 +684,11 @@ export const Workspace: React.FC = () => {
               </p>
               <p className="text-xs text-ink-secondary">
                 {settings.paymentRailMode === 'LIVE'
-                  ? 'Real HTTP 402 quote + Phantom Devnet USDC review active.'
+                  ? backendLiveSettlementEnabled
+                    ? 'LIVE Solana Devnet x402 V2 settlement enabled (0.20 USDC).'
+                    : backendReachable
+                      ? 'HTTP 402 quote review active · Worker settlement disabled (DEMO safe).'
+                      : 'HTTP 402 quote review selected · Verifying Worker settlement state...'
                   : 'Simulated DEMO x402 ticket active (0.00 real USDC charged).'}
               </p>
             </div>
@@ -718,19 +742,24 @@ export const Workspace: React.FC = () => {
         <div className="mt-6 grid grid-cols-2 divide-x divide-border-subtle border border-border-subtle bg-canvas-elevated sm:grid-cols-4">
           <div className="px-4 py-3">
             <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Questions Settled
+              On-Chain Settled
             </p>
-            <p className="mt-0.5 font-mono text-sm font-semibold text-ink-primary">
-              {usageInsights.settledCount}{' '}
-              <span className="text-[10px] font-normal text-ink-muted">DEMO</span>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-accent">
+              {usageInsights.liveSettledCount}{' '}
+              <span className="text-[10px] font-normal text-ink-muted">
+                ({formatUsdc(usageInsights.liveSpend)})
+              </span>
             </p>
           </div>
           <div className="px-4 py-3">
             <p className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Simulated Spend
+              Simulated (Demo)
             </p>
-            <p className="mt-0.5 font-mono text-sm font-semibold text-accent">
-              {formatUsdc(usageInsights.totalSpend)}
+            <p className="mt-0.5 font-mono text-sm font-semibold text-signal-amber">
+              {usageInsights.demoSettledCount}{' '}
+              <span className="text-[10px] font-normal text-ink-muted">
+                ({formatUsdc(usageInsights.demoSpend)})
+              </span>
             </p>
           </div>
           <div className="border-t border-border-subtle px-4 py-3 sm:border-t-0">
@@ -763,6 +792,9 @@ export const Workspace: React.FC = () => {
         <PaymentStatusCard
           phase={phase}
           paymentRailMode={settings.paymentRailMode ?? 'DEMO'}
+          backendLiveSettlementEnabled={
+            backendReachable ? backendLiveSettlementEnabled : undefined
+          }
           aiMode={settings.aiProviderMode}
           voiceMode={voiceResult?.mode ?? settings.aiProviderMode}
           question={question.trim()}
@@ -822,10 +854,10 @@ export const Workspace: React.FC = () => {
 
         {/* Recent Briefings Ledger Strip */}
         {phase === 'idle' && !answer && recentCompleted.length > 0 && (
-          <section aria-label="Recent Demo Briefings" className="pt-2">
+          <section aria-label="Recent Briefings" className="pt-2">
             <div className="flex items-center justify-between border-b border-border-subtle pb-2.5">
               <h2 className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                RECENT DEMO BRIEFINGS // RELOAD INTO COMPOSER
+                RECENT SETTLED BRIEFINGS // RELOAD INTO COMPOSER
               </h2>
               <Link
                 to="/history"
@@ -851,6 +883,15 @@ export const Workspace: React.FC = () => {
                     {item.question}
                   </p>
                   <div className="flex shrink-0 items-center gap-4 font-mono text-[11px] text-ink-muted">
+                    <span
+                      className={
+                        item.status === 'LIVE_COMPLETED'
+                          ? 'text-accent font-semibold'
+                          : 'text-signal-amber'
+                      }
+                    >
+                      {item.status === 'LIVE_COMPLETED' ? 'ON-CHAIN' : 'DEMO'}
+                    </span>
                     <span>{item.voiceName}</span>
                     <span>{formatDuration(item.durationSeconds)}</span>
                     <span className="text-ink-secondary">{formatUsdc(item.amountUsdc)}</span>

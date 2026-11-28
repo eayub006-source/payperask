@@ -4,10 +4,6 @@ import { useApp } from '../hooks/useAppContext';
 import { useVoiceAudition } from '../hooks/useVoiceAudition';
 import { services } from '../services';
 import {
-  BackendConnectivityState,
-  probeBackendFoundation,
-} from '../services/api/backendClient';
-import {
   fetchX402SupportedCapabilities,
   type X402FacilitatorSupportedSummary,
 } from '../services/payments/x402ClientService';
@@ -29,6 +25,8 @@ export const Settings: React.FC = () => {
     settings,
     wallet,
     phantomAvailable,
+    backendCapabilities: backendStatus,
+    refreshBackendCapabilities,
     connectWallet,
     connectRealPhantomWallet,
     refreshDevnetBalances,
@@ -45,7 +43,6 @@ export const Settings: React.FC = () => {
 
   const voices = services.voice.listVoices();
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
-  const [backendStatus, setBackendStatus] = useState<BackendConnectivityState | null>(null);
   const [probingBackend, setProbingBackend] = useState(false);
   const [facilitatorStatus, setFacilitatorStatus] =
     useState<X402FacilitatorSupportedSummary | null>(null);
@@ -63,8 +60,7 @@ export const Settings: React.FC = () => {
 
   const refreshBackendStatus = async () => {
     setProbingBackend(true);
-    const snapshot = await probeBackendFoundation();
-    setBackendStatus(snapshot);
+    await refreshBackendCapabilities();
     setProbingBackend(false);
   };
 
@@ -82,9 +78,7 @@ export const Settings: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    probeBackendFoundation().then((snapshot) => {
-      if (active) setBackendStatus(snapshot);
-    });
+    void refreshBackendCapabilities();
     fetchX402SupportedCapabilities()
       .then((cap) => {
         if (active) setFacilitatorStatus(cap);
@@ -93,7 +87,7 @@ export const Settings: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshBackendCapabilities]);
 
   const notifySaved = (label: string) => {
     setSavedBanner(label);
@@ -114,8 +108,8 @@ export const Settings: React.FC = () => {
             Settings & Readiness
           </h1>
           <p className="mt-1.5 text-xs text-ink-secondary">
-            Configure simulated Solana wallet adapters, network targets, default ElevenLabs voice
-            channels, and studio output parameters.
+            Configure Solana Devnet wallet adapters, x402 V2 payment rail preferences, ElevenLabs
+            voice channels, and studio output parameters.
           </p>
         </div>
 
@@ -159,8 +153,8 @@ export const Settings: React.FC = () => {
             </h2>
             <p className="mt-1 text-xs text-ink-secondary">
               Explicitly choose between deterministic local simulation and genuine server-side
-              Google Gemini + ElevenLabs neural speech. Real cryptocurrency payment processing
-              remains disabled in Phase 2C (<code className="font-mono">DEMO</code> payments).
+              Google Gemini + ElevenLabs neural speech. Configure your Solana Devnet wallet &amp;
+              x402 V2 payment rail in Section 02 below.
             </p>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -215,19 +209,30 @@ export const Settings: React.FC = () => {
                 <p className="mt-2.5 text-xs leading-relaxed text-ink-secondary">
                   Calls server-side Google Gemini &amp; ElevenLabs TTS via Cloudflare Worker secrets{' '}
                   <code className="font-mono">GEMINI_API_KEY</code> and{' '}
-                  <code className="font-mono">ELEVENLABS_API_KEY</code>. Payment remains simulated (
-                  <code className="font-mono">0.00 USDC</code> real charge).
+                  <code className="font-mono">ELEVENLABS_API_KEY</code>. Pairs with either DEMO
+                  payment (<code className="font-mono">0.00 USDC</code>) or verified Solana Devnet
+                  x402 settlement when enabled on the Worker.
                 </p>
               </button>
             </div>
 
-            <div className="mt-3 flex items-center justify-between border border-border-subtle bg-canvas px-4 py-2.5 opacity-80">
+            <div className="mt-3 flex items-center justify-between border border-border-subtle bg-canvas px-4 py-2.5 opacity-90">
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-ink-secondary">
                 <Lock className="h-3.5 w-3.5 text-ink-muted" />
-                Real On-Chain x402 USDC Settlement &amp; Live Wallet Signing
+                Server-Side Solana Devnet x402 V2 Settlement Gate (<code className="font-mono">X402_LIVE_SETTLEMENT_ENABLED</code>)
               </span>
-              <span className="border border-border px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-                DEMO ONLY IN PHASE 2C
+              <span
+                className={`border px-2 py-0.5 font-mono text-[10px] ${
+                  backendStatus?.config?.features.livePaymentsEnabled
+                    ? 'border-accent/50 bg-accent-muted text-accent'
+                    : 'border-border text-signal-amber'
+                }`}
+              >
+                {backendStatus === null
+                  ? 'CHECKING WORKER...'
+                  : backendStatus.config?.features.livePaymentsEnabled
+                    ? 'ENABLED (SOLANA DEVNET)'
+                    : 'DISABLED ON WORKER (DEMO SAFE)'}
               </span>
             </div>
 
@@ -283,7 +288,17 @@ export const Settings: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-ink-muted">Payments:</span>{' '}
-                    <span className="text-signal-amber">DEMO (Simulated x402)</span>
+                    <span
+                      className={
+                        backendStatus.config.features.livePaymentsEnabled
+                          ? 'text-accent font-semibold'
+                          : 'text-signal-amber'
+                      }
+                    >
+                      {backendStatus.config.features.livePaymentsEnabled
+                        ? 'LIVE (Solana Devnet x402)'
+                        : 'DEMO (Live Settlement Disabled)'}
+                    </span>
                   </div>
                   <div>
                     <span className="text-ink-muted">x402 Rail:</span>{' '}

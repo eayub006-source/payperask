@@ -8,18 +8,40 @@ interface ModeBadgeProps {
 }
 
 export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }) => {
-  const { settings } = useApp();
-  const effectivePaymentMode = mode ?? settings.paymentRailMode ?? settings.runtimeMode;
-  const aiMode = settings.aiProviderMode;
+  const { settings, backendCapabilities } = useApp();
+  const requestedPaymentMode = mode ?? settings.paymentRailMode ?? settings.runtimeMode;
+  const requestedAiMode = settings.aiProviderMode;
 
-  if (effectivePaymentMode === 'LIVE') {
+  const backendReachable = Boolean(backendCapabilities?.reachable);
+  const backendLiveSettlementEnabled =
+    backendReachable &&
+    (backendCapabilities?.config?.features.livePaymentsEnabled === true ||
+      backendCapabilities?.health?.subsystemModes?.payments === 'LIVE');
+
+  const backendLiveAiAvailable =
+    !backendReachable ||
+    backendCapabilities?.config?.liveGeminiAvailable === true ||
+    backendCapabilities?.health?.subsystemModes?.gemini === 'LIVE';
+
+  const effectiveAiMode: RuntimeMode =
+    requestedAiMode === 'LIVE' && backendLiveAiAvailable ? 'LIVE' : 'DEMO';
+
+  // Never display PAY: LIVE unless the Worker explicitly confirms X402_LIVE_SETTLEMENT_ENABLED=true
+  const isTrulyLivePayment =
+    requestedPaymentMode === 'LIVE' && backendLiveSettlementEnabled;
+  const isQuoteOnlyLiveRail =
+    requestedPaymentMode === 'LIVE' && !backendLiveSettlementEnabled;
+
+  if (isTrulyLivePayment) {
     return (
       <span
-        title="Solana Devnet x402 V2 LIVE payment rail active. AI & Voice run via Google Gemini + ElevenLabs on Cloudflare Workers."
+        title="Solana Devnet x402 V2 LIVE settlement enabled on Cloudflare Worker (X402_LIVE_SETTLEMENT_ENABLED=true)."
         className="inline-flex items-center gap-2 border border-accent/50 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.11em] text-accent"
       >
         <span className="h-1.5 w-1.5 bg-accent" />
-        <span>AI: LIVE</span>
+        <span className={effectiveAiMode === 'LIVE' ? 'text-accent' : 'text-signal-amber'}>
+          AI: {effectiveAiMode}
+        </span>
         <span className="text-ink-muted">·</span>
         <span>PAY: LIVE</span>
         <span className="hidden lg:inline text-ink-secondary">· SOLANA DEVNET</span>
@@ -27,10 +49,33 @@ export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }
     );
   }
 
-  if (aiMode === 'LIVE') {
+  if (isQuoteOnlyLiveRail) {
     return (
       <span
-        title="LIVE Gemini AI + ElevenLabs Neural TTS enabled via Cloudflare Worker secrets. Payment rail is set to DEMO (0.00 real USDC charged)."
+        title={
+          backendReachable
+            ? 'Devnet x402 V2 quote review selected, but Worker X402_LIVE_SETTLEMENT_ENABLED is false — live settlement is locked (no real USDC can be settled).'
+            : 'Verifying Cloudflare Worker x402 settlement state (/api/config)...'
+        }
+        className="inline-flex items-center gap-2 border border-signal-amber/50 bg-canvas-elevated px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.11em] text-ink-primary"
+      >
+        <span className="h-1.5 w-1.5 bg-signal-amber" />
+        <span className={effectiveAiMode === 'LIVE' ? 'text-accent' : 'text-ink-primary'}>
+          AI: {effectiveAiMode}
+        </span>
+        <span className="text-ink-muted">·</span>
+        <span className="text-signal-amber">
+          {backendReachable ? 'PAY: QUOTE ONLY (DEMO)' : 'PAY: QUOTE ONLY'}
+        </span>
+        <span className="hidden lg:inline text-ink-secondary">· SOLANA DEVNET</span>
+      </span>
+    );
+  }
+
+  if (effectiveAiMode === 'LIVE') {
+    return (
+      <span
+        title="LIVE Gemini AI + ElevenLabs Neural TTS enabled via Cloudflare Worker secrets. Payment rail is operating in DEMO mode (0.00 real USDC charged)."
         className="inline-flex items-center gap-2 border border-accent/50 bg-accent-muted px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.11em] text-accent"
       >
         <span className="h-1.5 w-1.5 bg-accent" />
