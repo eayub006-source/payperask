@@ -40,9 +40,9 @@ export default {
           900: '#2A1260',
         },
         signal: {
-          amber: '#F6B94C',
-          crimson: '#FF6B86',
-          mint: '#6EE7C5',
+          amber: '#E5A8F7', // demo / simulated: soft orchid
+          crimson: '#FF5FCB', // errors: fuchsia
+          mint: '#8CB8FF', // confirmed / on-chain: periwinkle
         },
       },
       fontFamily: {

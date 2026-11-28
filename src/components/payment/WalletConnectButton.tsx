@@ -86,7 +86,7 @@ export const WalletConnectButton: React.FC<WalletConnectButtonProps> = ({ compac
           <span
             className={`dot ${
               isLivePhantom
-                ? 'bg-signal-mint shadow-[0_0_8px_rgba(110,231,197,0.8)]'
+                ? 'bg-signal-mint shadow-[0_0_8px_rgba(140,184,255,0.85)]'
                 : 'bg-signal-amber'
             }`}
           />

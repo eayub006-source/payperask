@@ -45,7 +45,7 @@ export const ModeBadge: React.FC<ModeBadgeProps> = ({ mode, showDetail = false }
         title="Solana Devnet x402 V2 LIVE settlement enabled on Cloudflare Worker (X402_LIVE_SETTLEMENT_ENABLED=true)."
         className={`${base} border-accent/30 bg-accent/10 text-accent`}
       >
-        <span className="dot bg-signal-mint shadow-[0_0_8px_rgba(110,231,197,0.8)]" />
+        <span className="dot bg-signal-mint shadow-[0_0_8px_rgba(140,184,255,0.85)]" />
         <span className={effectiveAiMode === 'LIVE' ? 'text-accent' : 'text-signal-amber'}>
           AI {label(effectiveAiMode)}
         </span>
