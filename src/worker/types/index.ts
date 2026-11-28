@@ -1,4 +1,8 @@
-import type { VoiceProfile } from '../../types';
+import type {
+  PaymentQuoteSource,
+  PaymentSettlementMode,
+  VoiceProfile,
+} from '../../types';
 
 export type RuntimeEnvironment = 'development' | 'preview' | 'production';
 export type RuntimeExecutionMode = 'DEMO' | 'LIVE';
@@ -231,6 +235,11 @@ export interface X402PaymentRequirements {
   quoteId: string;
   questionSha256: string;
   expiresAt: string;
+  /** Identifies whether this 402 quote came from the live x402 V2 facilitator or local demo simulation */
+  quoteSource?: PaymentQuoteSource;
+  /** Explicit settlement gate status (`LIVE` when `X402_LIVE_SETTLEMENT_ENABLED=true`, `DISABLED` when inspect-only, `DEMO` for simulated demo rail) */
+  settlementMode?: PaymentSettlementMode;
+  /** Effective execution mode (`LIVE` ONLY when live settlement is enabled; otherwise `DEMO`) */
   mode: RuntimeExecutionMode;
 }
 

@@ -6,6 +6,9 @@ import type {
   AIAnswerResult,
   PaymentAuthorizationResult,
   PaymentQuote,
+  PaymentQuoteSource,
+  PaymentSettlementMode,
+  RuntimeMode,
   SynthesizedVoiceResult,
 } from '../../types';
 import { appConfig } from '../../utils/env';
@@ -27,8 +30,32 @@ export interface X402QuoteEnvelope {
   asset: string;
   atomicAmount: string;
   merchantAssociatedTokenAccount?: string;
+  quoteSource: PaymentQuoteSource;
+  runtimeMode: RuntimeMode;
+  settlementMode: PaymentSettlementMode;
   recipientConfigured: boolean;
   liveSettlementEnabled: boolean;
+}
+
+/**
+ * Identifies whether a `PaymentQuote` represents an authentic facilitator-backed
+ * Solana Devnet x402 V2 quote review (as opposed to a simulated local demo quote),
+ * without relying on an overloaded `quote.mode === 'LIVE'` field.
+ */
+export function isFacilitatorBackedX402Quote(
+  quote: PaymentQuote | null | undefined,
+  fallbackPaymentRailMode?: RuntimeMode
+): boolean {
+  if (!quote) {
+    return fallbackPaymentRailMode === 'LIVE';
+  }
+  if (quote.quoteSource) {
+    return quote.quoteSource === 'LIVE_FACILITATOR';
+  }
+  if (quote.protocol === 'x402-v2' && Boolean(quote.caip2NetworkId || quote.feePayer)) {
+    return true;
+  }
+  return quote.mode === 'LIVE';
 }
 
 export interface X402FacilitatorSupportedSummary {
@@ -109,12 +136,18 @@ export async function requestX402DevnetQuote(params: {
       code?: string;
       message?: string;
       details?: {
+        quoteSource?: PaymentQuoteSource;
+        runtimeMode?: RuntimeMode;
+        settlementMode?: PaymentSettlementMode;
         paymentRequirements?: {
           quoteId?: string;
           amountUsdc?: number;
           payTo?: string;
           merchantAssociatedTokenAccount?: string;
           expiresAt?: string;
+          quoteSource?: PaymentQuoteSource;
+          settlementMode?: PaymentSettlementMode;
+          mode?: RuntimeMode;
         };
         recipientConfigured?: boolean;
         liveSettlementEnabled?: boolean;
@@ -176,6 +209,20 @@ export async function requestX402DevnetQuote(params: {
   const merchantAta = details?.paymentRequirements?.merchantAssociatedTokenAccount;
 
   const paymentRequiredHeader = response.headers.get('PAYMENT-REQUIRED') ?? '';
+  const liveSettlementEnabled = Boolean(details?.liveSettlementEnabled);
+  const recipientConfigured = Boolean(details?.recipientConfigured);
+  const quoteSource: PaymentQuoteSource =
+    details?.quoteSource ??
+    details?.paymentRequirements?.quoteSource ??
+    'LIVE_FACILITATOR';
+  const settlementMode: PaymentSettlementMode =
+    details?.settlementMode ??
+    details?.paymentRequirements?.settlementMode ??
+    (liveSettlementEnabled ? 'LIVE' : 'DISABLED');
+  const runtimeMode: RuntimeMode =
+    details?.runtimeMode ?? (liveSettlementEnabled ? 'LIVE' : 'DEMO');
+  const effectiveMode: RuntimeMode =
+    details?.paymentRequirements?.mode ?? (liveSettlementEnabled ? 'LIVE' : 'DEMO');
 
   return {
     quote: {
@@ -190,10 +237,13 @@ export async function requestX402DevnetQuote(params: {
       feePayer,
       recipientAddress: primaryAccept.payTo,
       merchantAssociatedTokenAccount: merchantAta,
-      recipientConfigured: Boolean(details?.recipientConfigured),
-      liveSettlementEnabled: Boolean(details?.liveSettlementEnabled),
+      recipientConfigured,
+      liveSettlementEnabled,
+      quoteSource,
+      runtimeMode,
+      settlementMode,
       expiresAt,
-      mode: 'LIVE',
+      mode: effectiveMode,
     },
     paymentRequired,
     paymentRequiredHeader,
@@ -201,8 +251,11 @@ export async function requestX402DevnetQuote(params: {
     asset: primaryAccept.asset,
     atomicAmount,
     merchantAssociatedTokenAccount: merchantAta,
-    recipientConfigured: Boolean(details?.recipientConfigured),
-    liveSettlementEnabled: Boolean(details?.liveSettlementEnabled),
+    quoteSource,
+    runtimeMode,
+    settlementMode,
+    recipientConfigured,
+    liveSettlementEnabled,
   };
 }
 

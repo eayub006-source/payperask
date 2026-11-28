@@ -136,6 +136,9 @@ export async function handleX402QuotePost(
           'HTTP 402 Payment Required: review the 0.20 USDC Solana Devnet x402 V2 quote before signing.',
         requestId: ctx.requestId,
         details: {
+          quoteSource: requirements.quoteSource ?? 'LIVE_FACILITATOR',
+          runtimeMode: runtime.mode,
+          settlementMode: requirements.settlementMode ?? (runtime.liveSettlementEnabled ? 'LIVE' : 'DISABLED'),
           paymentRequirements: requirements,
           recipientConfigured: runtime.recipientConfigured,
           liveSettlementEnabled: runtime.liveSettlementEnabled,

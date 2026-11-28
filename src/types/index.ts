@@ -33,6 +33,10 @@ export type PaymentPhase =
   | 'completed'
   | 'failed';
 
+export type PaymentQuoteSource = 'LIVE_FACILITATOR' | 'DEMO_SIMULATION';
+
+export type PaymentSettlementMode = 'LIVE' | 'DISABLED' | 'DEMO';
+
 export interface PaymentQuote {
   questionId: string;
   amountUsdc: number;
@@ -47,6 +51,12 @@ export interface PaymentQuote {
   merchantAssociatedTokenAccount?: string;
   recipientConfigured?: boolean;
   liveSettlementEnabled?: boolean;
+  /** Distinguishes an authentic facilitator-backed x402 V2 quote from a simulated local demo quote */
+  quoteSource?: PaymentQuoteSource;
+  /** Authoritative Worker runtime execution mode (`DEMO` | `LIVE`) */
+  runtimeMode?: RuntimeMode;
+  /** Explicit settlement state (`LIVE` when enabled, `DISABLED` when Devnet quote is inspect-only, `DEMO` for simulated demo rail) */
+  settlementMode?: PaymentSettlementMode;
   expiresAt: string;
   mode: RuntimeMode;
 }
