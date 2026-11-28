@@ -28,6 +28,16 @@ import type {
   VerifyResponse,
 } from '@x402/core/types';
 import {
+  DEFAULT_ASSETS,
+  normalizeNetwork,
+  SOLANA_DEVNET_CAIP2 as SDK_SOLANA_DEVNET_CAIP2,
+  USDC_DEVNET_ADDRESS as SDK_USDC_DEVNET_ADDRESS,
+} from '@x402/svm';
+import {
+  SOLANA_DEVNET_CAIP2 as FRONTEND_SOLANA_DEVNET_CAIP2,
+  SOLANA_DEVNET_GENESIS_HASH as FRONTEND_SOLANA_DEVNET_GENESIS_HASH,
+} from '../src/services/payments/solanaDevnetRpc';
+import {
   PostSettlementExecutionError,
   submitSignedX402Ask,
 } from '../src/services/payments/x402ClientService';
@@ -45,12 +55,14 @@ import {
   verifyLiveVoiceReceiptToken,
 } from '../src/worker/providers/solanaX402Provider';
 import { handleAskPost } from '../src/worker/routes/ask';
+import { handleConfigGet } from '../src/worker/routes/config';
 import { handleDevElevenLabsTtsPost } from '../src/worker/routes/devElevenLabsTts';
 import { DEV_AI_BRIDGE_EXPECTED_VALUE, DEV_AI_BRIDGE_HEADER } from '../src/worker/routes/devGeminiAsk';
 import { handleX402QuotePost } from '../src/worker/routes/x402';
 import type { RequestContext, WorkerEnv } from '../src/worker/types';
 import {
   SOLANA_CAIP2_BY_CLUSTER,
+  SOLANA_DEVNET_GENESIS_HASH,
   SOLANA_DEVNET_USDC_MINT,
   X402_V2_HEADERS,
 } from '../src/worker/utils/constants';
@@ -1227,8 +1239,77 @@ async function runPhase3BTests(): Promise<void> {
     assert.ok(jsonB.voiceWarning?.code);
   }
 
+  // =========================================================================
+  // SCENARIO 12: Canonical Solana Devnet CAIP-2, Genesis Hash & @x402/svm SDK Parity Regression
+  // =========================================================================
+  {
+    // 1. Official Solana Devnet genesis hash is 44 chars (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`);
+    //    CAIP-2 (`solana:<first_32_chars_of_genesis_hash>`) MUST be 32 chars after `solana:`:
+    //    `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (with `q` at index 10 of the reference).
+    assert.equal(SOLANA_DEVNET_GENESIS_HASH, 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG');
+    assert.equal(SOLANA_DEVNET_GENESIS_HASH.length, 44);
+    assert.equal(FRONTEND_SOLANA_DEVNET_GENESIS_HASH, SOLANA_DEVNET_GENESIS_HASH);
+
+    const expectedRef32 = SOLANA_DEVNET_GENESIS_HASH.slice(0, 32);
+    assert.equal(expectedRef32, 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1');
+    assert.equal(expectedRef32.length, 32);
+
+    const canonicalDevnetCaip2 = `solana:${expectedRef32}`;
+    assert.equal(SOLANA_CAIP2_BY_CLUSTER['solana-devnet'], canonicalDevnetCaip2);
+    assert.equal(FRONTEND_SOLANA_DEVNET_CAIP2, canonicalDevnetCaip2);
+    assert.equal(SDK_SOLANA_DEVNET_CAIP2, canonicalDevnetCaip2);
+    assert.equal(SOLANA_DEVNET_USDC_MINT, SDK_USDC_DEVNET_ADDRESS);
+
+    // 2. `@x402/svm` `normalizeNetwork` and `DEFAULT_ASSETS` accept the 32-char reference
+    //    and explicitly throw on a 31-char typo (`solana:EtWTRABZaY6iMfeYKouRu166VU2xqa1` missing `q`).
+    assert.equal(normalizeNetwork(canonicalDevnetCaip2), canonicalDevnetCaip2);
+    assert.ok(Array.isArray(DEFAULT_ASSETS[canonicalDevnetCaip2]));
+    assert.throws(
+      () =>
+        normalizeNetwork(
+          'solana:EtWTRABZaY6iMfeYKouRu166VU2xqa1' as Parameters<typeof normalizeNetwork>[0]
+        ),
+      /Unsupported SVM network/i
+    );
+
+    // 3. `/api/config` in default safe idle state (`PAYPERASK_MODE=DEMO`, `X402_LIVE_SETTLEMENT_ENABLED=false`)
+    //    emits the exact 32-char CAIP-2 ID, expected genesis hash, DEMO mode, and Mainnet disabled.
+    const safeIdleEnv: WorkerEnv = {
+      APP_ENV: 'production',
+      PAYPERASK_MODE: 'DEMO',
+      X402_LIVE_SETTLEMENT_ENABLED: 'false',
+      SOLANA_NETWORK: 'solana-devnet',
+    };
+    const cfgRes = handleConfigGet(
+      safeIdleEnv,
+      createMockContext('https://payperask.example.com/api/config', 'req_caip2_cfg'),
+      {}
+    );
+    assert.equal(cfgRes.status, 200);
+    const cfgJson = (await cfgRes.json()) as {
+      mode: string;
+      payment: {
+        network: string;
+        caip2NetworkId: string;
+        expectedGenesisHash: string;
+        usdcMintAddress: string;
+      };
+      features: {
+        livePaymentsEnabled: boolean;
+        mainnetEnabled: boolean;
+      };
+    };
+    assert.equal(cfgJson.mode, 'DEMO');
+    assert.equal(cfgJson.payment.network, 'solana-devnet');
+    assert.equal(cfgJson.payment.caip2NetworkId, SDK_SOLANA_DEVNET_CAIP2);
+    assert.equal(cfgJson.payment.expectedGenesisHash, SOLANA_DEVNET_GENESIS_HASH);
+    assert.equal(cfgJson.payment.usdcMintAddress, SDK_USDC_DEVNET_ADDRESS);
+    assert.equal(cfgJson.features.livePaymentsEnabled, false);
+    assert.equal(cfgJson.features.mainnetEnabled, false);
+  }
+
   console.log(
-    '[PASS] All 11 Phase 3B End-to-End x402 Payment, Independent Ed25519/SPL Verification, Replay/Concurrency, Paid AI+TTS, and Post-Settlement Recovery tests passed.'
+    '[PASS] All 12 Phase 3B End-to-End x402 Payment, Independent Ed25519/SPL Verification, Replay/Concurrency, Paid AI+TTS, Post-Settlement Recovery, and CAIP-2 SDK Parity tests passed.'
   );
 }
 
