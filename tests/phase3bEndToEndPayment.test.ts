@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import {
   findAssociatedTokenPda,
@@ -1306,6 +1307,116 @@ async function runPhase3BTests(): Promise<void> {
     assert.equal(cfgJson.payment.usdcMintAddress, SDK_USDC_DEVNET_ADDRESS);
     assert.equal(cfgJson.features.livePaymentsEnabled, false);
     assert.equal(cfgJson.features.mainnetEnabled, false);
+
+    // 4. Regression check on committed `wrangler.jsonc` non-secret `vars` defaults:
+    //    ensures Cloudflare CI deployments (`wrangler deploy` without `--keep-vars`) always
+    //    bind `X402_RECIPIENT_WALLET` while keeping `PAYPERASK_MODE=DEMO` and `X402_LIVE_SETTLEMENT_ENABLED=false`.
+    const wranglerRaw = readFileSync('./wrangler.jsonc', 'utf8');
+    const wranglerParsed = JSON.parse(wranglerRaw) as {
+      name: string;
+      main: string;
+      assets?: { binding?: string; run_worker_first?: string[] };
+      vars?: Record<string, string>;
+      previews?: Record<string, unknown>;
+    };
+    assert.equal(wranglerParsed.name, 'payperask');
+    assert.equal(wranglerParsed.main, 'src/worker/index.ts');
+    assert.equal(wranglerParsed.assets?.binding, 'ASSETS');
+    assert.deepEqual(wranglerParsed.assets?.run_worker_first, ['/api/*']);
+    assert.ok(wranglerParsed.previews !== undefined);
+    assert.deepEqual(wranglerParsed.vars, {
+      PAYPERASK_MODE: 'DEMO',
+      SOLANA_NETWORK: 'solana-devnet',
+      X402_RECIPIENT_WALLET: 'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH',
+      X402_LIVE_SETTLEMENT_ENABLED: 'false',
+    });
+
+    const wranglerEnv: WorkerEnv = {
+      APP_ENV: 'production',
+      ...wranglerParsed.vars,
+    };
+    const wranglerCfgRes = handleConfigGet(
+      wranglerEnv,
+      createMockContext('https://payperask.eayub006.workers.dev/api/config', 'req_wrangler_cfg'),
+      {}
+    );
+    assert.equal(wranglerCfgRes.status, 200);
+    const wranglerCfgJson = (await wranglerCfgRes.json()) as {
+      mode: string;
+      liveModeAvailable: boolean;
+      payment: {
+        network: string;
+        caip2NetworkId: string;
+        recipientConfigured: boolean;
+        usdcMintAddress: string;
+      };
+      features: {
+        livePaymentsEnabled: boolean;
+        mainnetEnabled: boolean;
+      };
+    };
+    assert.equal(wranglerCfgJson.mode, 'DEMO');
+    assert.equal(wranglerCfgJson.liveModeAvailable, false);
+    assert.equal(wranglerCfgJson.payment.network, 'solana-devnet');
+    assert.equal(wranglerCfgJson.payment.caip2NetworkId, SDK_SOLANA_DEVNET_CAIP2);
+    assert.equal(wranglerCfgJson.payment.recipientConfigured, true);
+    assert.equal(wranglerCfgJson.features.livePaymentsEnabled, false);
+    assert.equal(wranglerCfgJson.features.mainnetEnabled, false);
+
+    // Verify `/api/x402/quote` with `wrangler.jsonc` vars uses the configured merchant wallet & derived ATA
+    const { facilitator: wranglerFac } = createMockFacilitator();
+    const expectedProdMerchantAta = await deriveMerchantUsdcAta(
+      'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH',
+      SOLANA_DEVNET_USDC_MINT
+    );
+    const wranglerQuoteRes = await handleX402QuotePost(
+      new Request('https://payperask.eayub006.workers.dev/api/x402/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: 'Verify wrangler.jsonc merchant recipient wallet and ATA.',
+        }),
+      }),
+      wranglerEnv,
+      createMockContext('https://payperask.eayub006.workers.dev/api/x402/quote', 'req_wrangler_q'),
+      {},
+      { facilitatorClientOverride: wranglerFac }
+    );
+    assert.equal(wranglerQuoteRes.status, 402);
+    const wranglerQuoteJson = (await wranglerQuoteRes.json()) as {
+      error: {
+        details: {
+          recipientConfigured: boolean;
+          liveSettlementEnabled: boolean;
+          paymentRequirements: {
+            payTo: string;
+            merchantAssociatedTokenAccount: string;
+            asset: string;
+            amount: string;
+            network: string;
+          };
+        };
+      };
+    };
+    assert.equal(wranglerQuoteJson.error.details.recipientConfigured, true);
+    assert.equal(wranglerQuoteJson.error.details.liveSettlementEnabled, false);
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.payTo,
+      'Hr6JugdUpj98oxY92WoQMU5733iCp9qW2KvWCX78RTuH'
+    );
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.merchantAssociatedTokenAccount,
+      expectedProdMerchantAta
+    );
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.asset,
+      SOLANA_DEVNET_USDC_MINT
+    );
+    assert.equal(wranglerQuoteJson.error.details.paymentRequirements.amount, '200000');
+    assert.equal(
+      wranglerQuoteJson.error.details.paymentRequirements.network,
+      SDK_SOLANA_DEVNET_CAIP2
+    );
   }
 
   console.log(
