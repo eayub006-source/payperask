@@ -50,6 +50,7 @@ export interface BackendPublicConfigSnapshot {
     protocol: 'x402-v2';
     network: SolanaNetwork;
     caip2NetworkId: string;
+    recipientConfigured?: boolean;
     usdcMintAddress: string;
     supportedWallets: string[];
   };
@@ -57,9 +58,11 @@ export interface BackendPublicConfigSnapshot {
   features: {
     demoSimulation: boolean;
     livePaymentsEnabled: boolean;
+    x402DevnetQuoteReviewEnabled?: boolean;
     liveGeminiEnabled: boolean;
     liveGeminiDevBridgeEnabled: boolean;
     liveElevenLabsEnabled: boolean;
+    liveElevenLabsDevBridgeEnabled?: boolean;
     voiceRegenerationFree: boolean;
     mainnetEnabled: boolean;
   };

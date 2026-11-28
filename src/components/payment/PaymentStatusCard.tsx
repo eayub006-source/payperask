@@ -22,6 +22,7 @@ import { formatNetworkLabel, formatUsdc, truncateAddress } from '../../utils/for
 interface PaymentStatusCardProps {
   phase: PaymentPhase;
   paymentRailMode?: RuntimeMode;
+  backendLiveSettlementEnabled?: boolean;
   aiMode?: RuntimeMode;
   voiceMode?: RuntimeMode;
   question: string;
@@ -40,6 +41,7 @@ interface PaymentStatusCardProps {
 export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
   phase,
   paymentRailMode = 'DEMO',
+  backendLiveSettlementEnabled,
   aiMode = 'DEMO',
   voiceMode = 'DEMO',
   question,
@@ -72,11 +74,16 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
     wallet.usdcBalance < (quote?.amountUsdc ?? 0.2);
 
   const liveSettlementBlocked =
-    isLivePayment && quote?.liveSettlementEnabled === false;
+    isLivePayment &&
+    (quote?.liveSettlementEnabled === false ||
+      (quote?.liveSettlementEnabled === undefined &&
+        backendLiveSettlementEnabled === false));
 
   const paymentStatusLabel =
     phase === 'review_required'
-      ? 'QUOTE READY · AWAITING USER REVIEW'
+      ? liveSettlementBlocked
+        ? 'QUOTE READY · SETTLEMENT DISABLED ON WORKER'
+        : 'QUOTE READY · AWAITING USER REVIEW'
       : phase === 'wallet_required'
       ? 'WALLET CONNECTION REQUIRED'
       : phase === 'awaiting_signature'
@@ -262,8 +269,18 @@ export const PaymentStatusCard: React.FC<PaymentStatusCardProps> = ({
             </div>
             <div className="flex items-center justify-between px-3.5 py-2">
               <span className="uppercase tracking-wider text-ink-muted">Payment</span>
-              <span className={isLivePayment ? 'font-semibold text-accent' : 'text-signal-amber'}>
-                {isLivePayment ? 'LIVE' : 'DEMO'}
+              <span
+                className={
+                  isLivePayment && !liveSettlementBlocked
+                    ? 'font-semibold text-accent'
+                    : 'text-signal-amber'
+                }
+              >
+                {isLivePayment
+                  ? liveSettlementBlocked
+                    ? 'QUOTE ONLY (DEMO LOCKED)'
+                    : 'LIVE'
+                  : 'DEMO'}
               </span>
             </div>
           </div>

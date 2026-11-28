@@ -11,6 +11,10 @@ import React, {
 import { INITIAL_DEMO_TRANSACTIONS, VOICE_PROFILES } from '../data/mockData';
 import { services } from '../services';
 import {
+  type BackendConnectivityState,
+  probeBackendFoundation,
+} from '../services/api/backendClient';
+import {
   connectPhantomDevnetWallet,
   type ConnectedPhantomSession,
   detectPhantomAvailability,
@@ -92,6 +96,8 @@ interface AppContextValue {
   settings: AppSettings;
   wallet: WalletState;
   phantomAvailable: boolean;
+  backendCapabilities: BackendConnectivityState | null;
+  refreshBackendCapabilities: () => Promise<BackendConnectivityState>;
   transactions: TransactionRecord[];
   connectWallet: (provider?: WalletProviderName) => Promise<WalletState>;
   connectRealPhantomWallet: () => Promise<WalletState>;
@@ -120,8 +126,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [phantomAvailable, setPhantomAvailable] = useState<boolean>(
     () => detectPhantomAvailability().installed
   );
+  const [backendCapabilities, setBackendCapabilities] =
+    useState<BackendConnectivityState | null>(null);
   const phantomSessionRef = useRef<ConnectedPhantomSession | null>(null);
   const unsubscribeEventsRef = useRef<(() => void) | null>(null);
+
+  const refreshBackendCapabilities = useCallback(async () => {
+    const snapshot = await probeBackendFoundation();
+    setBackendCapabilities(snapshot);
+    return snapshot;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    probeBackendFoundation().then((snapshot) => {
+      if (active) setBackendCapabilities(snapshot);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [wallet, setWallet] = useState<WalletState>({
     connected: false,
@@ -468,6 +492,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings,
       wallet,
       phantomAvailable,
+      backendCapabilities,
+      refreshBackendCapabilities,
       transactions,
       connectWallet,
       connectRealPhantomWallet,
@@ -491,6 +517,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings,
       wallet,
       phantomAvailable,
+      backendCapabilities,
+      refreshBackendCapabilities,
       transactions,
       connectWallet,
       connectRealPhantomWallet,
