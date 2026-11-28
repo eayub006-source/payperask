@@ -1,3 +1,4 @@
+import { SOLANA_DEVNET_CAIP2, SOLANA_MAINNET_CAIP2 } from '@x402/svm';
 import type { Caip2SolanaNetwork, SolanaClusterSlug } from '../types';
 
 export const APPLICATION_NAME = 'PayPerAsk';
@@ -95,11 +96,12 @@ export const ELEVENLABS_VOICE_MAPPING: Record<
 };
 
 /**
- * CAIP-2 chain identifiers for Solana x402 V2 `exact` payment scheme.
+ * CAIP-2 chain identifiers for Solana x402 V2 `exact` payment scheme,
+ * imported directly from official `@x402/svm` constants (`solana:<first_32_chars_of_genesis_hash>`).
  */
 export const SOLANA_CAIP2_BY_CLUSTER: Record<SolanaClusterSlug, Caip2SolanaNetwork> = {
-  'solana-devnet': 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
-  'solana-mainnet-beta': 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+  'solana-devnet': SOLANA_DEVNET_CAIP2,
+  'solana-mainnet-beta': SOLANA_MAINNET_CAIP2,
 };
 
 /**
